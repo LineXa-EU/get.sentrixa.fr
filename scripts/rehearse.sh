@@ -82,6 +82,7 @@ LIST=$(node -e "const d=require(process.argv[1]);console.log(JSON.parse(d.payloa
   && pass "the released nightwatch carries the rehearsal key" || fail "the released nightwatch carries another key"
 # the released command itself reads the live release, as an install's update does (a stub docker: only the check runs)
 I="$T/install"; mkdir -p "$I" "$T/bin"; cp "$T/live/nightwatch" "$T/live/docker-compose.yml" "$I/"
+chmod 755 "$I/nightwatch"   # served as 644; install.sh makes it executable
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"; chmod 755 "$T/bin/docker"
 printf 'CHANNEL=stable\nNIGHTWATCH_VERSION=0.4.3\nGET_URL=file://%s\n' "$T/live" > "$I/.env"
 OUT=$(PATH="$T/bin:$PATH" "$I/nightwatch" update 2>&1) && echo "$OUT" | grep -q "already on 0.4.3" \
