@@ -1,0 +1,361 @@
+#!/bin/bash
+# NightWatch, self-hosted: the one command to run it. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
+#   nightwatch setup --apps /var/www --address nightwatch.example.fr [--email you@example.fr] [--port 8094] [--channel dev]
+#                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
+#   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
+#   nightwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
+#                                 DNS, HTTPS and the web server in front stay yours: it forwards the address to 127.0.0.1:PORT
+#   nightwatch folders /var/www [/srv/more]   the folders where the apps are (shared read-only with NightWatch); restarts it
+#   nightwatch start | stop | logs
+#   nightwatch down [WHICH]       take one NightWatch of this server down (asks which, prod or dev…); its data stays
+#   nightwatch remove [WHICH]     remove one for good (asks which, then its name to confirm): containers, database, folder,
+#                                 command; a backup is kept first in /var/backups/nightwatch
+#   nightwatch status             every NightWatch on this server (prod, dev, …): running or not, channel, version, port; then this one
+#   nightwatch update [VERSION]   the newest release (checked: signed by us), or VERSION: backup, new image, health check; goes back
+#                                 to the old one (and the backup) if it fails. Its own files (this one, docker-compose.yml) too.
+#   nightwatch backup             the database, into ./backups (the last 14 are kept)
+#   nightwatch restore FILE       put a backup back (the current data is replaced)
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+B=$'\e[1m'; GRN=$'\e[32m'; YEL=$'\e[33m'; RED=$'\e[31m'; R=$'\e[0m'
+[ -t 1 ] || { B=; GRN=; YEL=; RED=; R=; }
+ok()   { echo "  ${GRN}✓${R} $*"; }
+warn() { echo "  ${YEL}!${R} $*"; }
+die()  { echo "  ${RED}✗${R} $*" >&2; exit 1; }
+
+# this install's name: its folder's (/opt/nightwatch-dev -> nightwatch-dev): the compose project (containers, database)
+NAME=$(basename "$PWD" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-')
+# its command: the link in /usr/local/bin that install.sh made to this file (nightwatch, nightwatch-dev, …); none: this file's path
+CMD="$PWD/nightwatch"
+for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
+  [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$PWD/nightwatch")" ] && { CMD=$(basename "$l"); break; }
+done
+dc() { docker compose -p "$NAME" "$@"; }
+need_docker() { command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "Docker with the compose plugin is needed (https://docs.docker.com/engine/install/)"; }
+need_env() { [ -f .env ] || die "not set up yet: $CMD setup"; }
+get() { sed -n "s/^$1=//p" .env | tail -1; }
+put() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi; }
+secret() { head -c "${1:-24}" /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'; }
+cid() { dc ps -q "$1" 2>/dev/null; }
+GET_DEFAULT="https://get.sentrixa.fr"   # where releases are published (filled in by scripts/release.sh)
+# ask the running NightWatch (it has our public key): the newest release, or the sha256 of one of its files; empty if unsure
+release() { [ -n "$(cid nightwatch)" ] && dc exec -T nightwatch node server/src/releases.js "$@" 2>/dev/null || true; }
+
+# what NightWatch may read of this server, read-only: the app folders (at their own paths: the fix steps name them) and the system's
+# records, only those that exist here -> docker-compose.override.yml; APPS in .env
+write_folders() {
+  local list=() d
+  for d in "$@"; do
+    d="$(readlink -f "$d" 2>/dev/null || echo "$d")"
+    [ -d "$d" ] || die "$d: no such folder on this server"
+    case "$d" in /|/etc|/usr|/var|/proc|/sys|/dev|/run|/boot|/bin|/sbin|/lib|/tmp) die "$d: too wide. Give the folder that holds the apps (e.g. /var/www)" ;; esac
+    list+=("$d")
+  done
+  [ ${#list[@]} -gt 0 ] || die "give at least one folder: $CMD folders /var/www"
+  {
+    echo "# Written by $CMD folders: what NightWatch reads of this server, read-only. Do not edit: run $CMD folders again."
+    echo "services:"
+    echo "  nightwatch:"
+    echo "    volumes:"
+    for d in "${list[@]}"; do echo "      - \"$d:$d:ro\""; done
+    for f in /etc/os-release /usr/lib/os-release /etc/hostname /var/lib/dpkg /var/lib/apt/lists /usr/lib/node_modules /usr/local/lib/node_modules; do
+      [ -e "$f" ] && echo "      - \"$f:/host$f:ro\""
+    done
+  } > docker-compose.override.yml
+  put APPS "$(IFS=,; echo "${list[*]}")"
+  ok "NightWatch reads: ${list[*]} (and the system's package records), read-only"
+  for d in "${list[@]}"; do [ "$(stat -c %u "$d")" = 0 ] && [ "$(stat -c %a "$d" | cut -c3)" -lt 5 ] && warn "$d is closed to other users: NightWatch (user 1000 in its container) may not read it"; done
+  return 0
+}
+
+# healthy within 3 minutes (the container's own health check: /healthz)
+# every NightWatch on this server (prod, dev, …): the folders its containers were started from (docker knows them, running or
+# not) and those the commands in /usr/local/bin point to (installed, maybe never started)
+# the banner of status and help: only in a terminal (not in logs, pipes or cron mail)
+banner() {
+  [ -t 1 ] || return 0
+  printf '%s' "$B"
+  cat <<'ART'
+  _  _  _        _     _   __      __       _        _
+ | \| |(_) __ _ | |_  | |_ \ \    / / __ _ | |_  __ | |_
+ | .` || |/ _` || ' \ |  _| \ \/\/ / / _` ||  _|/ _|| ' \
+ |_|\_||_|\__, ||_||_| \__|  \_/\_/  \__,_| \__|\__||_||_|
+          |___/                                by SentriXa
+ART
+  printf '%s\n' "$R"
+}
+
+cmd_of() {   # the command of the NightWatch in folder $1 (its link in /usr/local/bin), or that folder's nightwatch file
+  local l; for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
+    [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$1/nightwatch")" ] && { basename "$l"; return; }; done
+  echo "$1/nightwatch"
+}
+DIRS=(); CMDS=()
+installs() {
+  local d l c line n=0
+  DIRS=(); CMDS=()
+  while read -r d; do [ -n "$d" ] && DIRS+=("$(readlink -f "$d")"); done < <(
+    { docker ps -a --filter label=com.docker.compose.service=nightwatch --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null
+      for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do [ -L "$l" ] && dirname "$(readlink -f "$l")"; done
+      echo "$PWD"; } | while read -r d; do [ -f "$d/nightwatch" ] && [ -f "$d/docker-compose.yml" ] && echo "$d"; done | sort -u)
+  echo "${B}NightWatch on this server: ${#DIRS[@]} install$([ ${#DIRS[@]} -gt 1 ] && echo s)${R}"
+  for d in "${DIRS[@]}"; do
+    local cmd ch ver port addr state env="$d/.env"
+    cmd=$(cmd_of "$d"); CMDS+=("$cmd"); n=$((n+1))
+    if [ -f "$env" ]; then
+      ch=$(sed -n 's/^CHANNEL=//p' "$env" | tail -1); [ "$ch" = dev ] && ch="dev (the dev builds)" || ch="prod (the releases)"
+      port=$(sed -n 's/^PORT=//p' "$env" | tail -1); addr=$(sed -n 's/^PUBLIC_URL=//p' "$env" | tail -1)
+    else ch="not set up"; port=""; addr=""; fi
+    c=$(docker ps -aq --filter "label=com.docker.compose.project.working_dir=$d" --filter label=com.docker.compose.service=nightwatch | head -1)
+    if [ -n "$c" ]; then
+      state=$(docker inspect --format '{{.State.Status}}{{if .State.Health}}, {{.State.Health.Status}}{{end}}' "$c")
+      ver=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$c" | sed -n 's/^PH_VERSION=//p')
+    elif [ -f "$env" ]; then state="down"; ver=$(sed -n 's/^NIGHTWATCH_VERSION=//p' "$env" | tail -1); [ "$ver" = dev ] && ver=""
+    else state="never started"; ver=$(cat "$d/VERSION" 2>/dev/null || true); fi
+    case "$state" in "running, healthy"|running) line="${GRN}●${R}" ;; *) line="${YEL}○${R}" ;; esac
+    if [ "$d" = "$(readlink -f "$PWD")" ]; then line="$line ${B}$cmd${R}  (this command)"; else line="$line $cmd"; fi
+    echo "  $n) $line"
+    echo "      $state · $ch${ver:+ · $ver}${port:+ · http://127.0.0.1:$port}${addr:+ · $addr}"
+    echo "      $d"
+  done
+}
+
+wait_healthy() {
+  local id s
+  for _ in $(seq 1 90); do
+    id=$(cid nightwatch)
+    s=$( [ -n "$id" ] && docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo starting)
+    [ "$s" = healthy ] && return 0
+    [ "$s" = unhealthy ] && return 1
+    sleep 2
+  done
+  return 1
+}
+
+# the address you open it at -> PUBLIC_URL in .env (the links in the e-mails). Nothing else changes: DNS, the certificate and the
+# web server in front are yours; it says what they must do.
+host_of() { local h="${1#http://}"; h="${h#https://}"; h="${h%%/*}"; h="${h%%:*}"; echo "$h" | tr 'A-Z' 'a-z'; }
+set_address() {
+  local d; d=$(host_of "${1:-}")
+  if [ -z "$d" ] || [ "$d" = none ]; then put PUBLIC_URL ""; ok "no address: open it on this machine, http://127.0.0.1:$(get PORT)"; return 0; fi
+  [[ "$d" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "$d: not an address like nightwatch.example.fr"
+  put PUBLIC_URL "https://$d"
+  ok "its address: https://$d"
+  [ -n "$(getent ahostsv4 "$d" 2>/dev/null)" ] || warn "$d has no DNS record yet: point it (an A record) to this server"
+  echo "    your web server forwards https://$d to ${B}http://127.0.0.1:$(get PORT)${R}, keeping the Host header (README: \"Its address\")"
+}
+
+# this server's time zone (Europe/Paris…): the daily scan runs at SCAN_AT of its day, not of UTC
+host_tz() {
+  local z; z=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+  [ -n "$z" ] || z=$(cat /etc/timezone 2>/dev/null || true)
+  [ -n "$z" ] || z=$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p')
+  echo "${z:-UTC}"
+}
+
+backup() {
+  need_env; mkdir -p backups; chmod 700 backups
+  local f="backups/nightwatch-$(date -u +%Y%m%d-%H%M%S).sql.gz"
+  dc exec -T db sh -c 'exec mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --databases nightwatch 2>/dev/null' | gzip > "$f"
+  [ -s "$f" ] && gunzip -t "$f" || { rm -f "$f"; die "the backup failed (is the database running? $CMD status)"; }
+  chmod 600 "$f"
+  ls -1t backups/nightwatch-*.sql.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
+  ok "backup: $f" >&2
+  echo "$f"
+}
+
+restore() {
+  local f="${1:-}"; [ -f "$f" ] || die "no such backup: $f"
+  need_env
+  dc stop nightwatch >/dev/null 2>&1 || true
+  dc exec -T db sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS nightwatch" 2>/dev/null'
+  gunzip -c "$f" | dc exec -T db sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" 2>/dev/null'
+  dc exec -T db sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" -e "GRANT ALL ON nightwatch.* TO \"nightwatch\"@\"%\"" 2>/dev/null'
+  ok "restored $f"
+}
+
+case "${1:-help}" in
+  setup)
+    need_docker
+    shift; URL=""; EMAIL=""; PORT=""; CHANNEL=stable; APPS_IN=()
+    while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --email) EMAIL="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
+    [ -f .env ] && die ".env exists already: this NightWatch is set up ($CMD start)"
+    case "$CHANNEL" in stable|dev) ;; *) die "--channel stable (the releases, the default) or dev (the dev builds)" ;; esac
+    [ "$CHANNEL" = dev ] && PORT="${PORT:-8096}"; PORT="${PORT:-8094}"
+    [[ "$PORT" =~ ^[0-9]+$ ]] || die "--port: a number (e.g. 8094)"
+    # another program, or another NightWatch on this server, already on that port: say so now rather than at start
+    if command -v ss >/dev/null && ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then die "port $PORT is in use on this server: choose another (--port 8097)"; fi
+    if [ -t 0 ]; then
+      [ -n "$URL" ] || read -rp "  The address you will open it at (e.g. nightwatch.example.fr; empty: this machine only): " URL
+      [ -n "$EMAIL" ] || read -rp "  Your e-mail (the first account): " EMAIL
+      [ ${#APPS_IN[@]} -gt 0 ] || { read -rp "  Where are your apps? (e.g. /var/www): " A; [ -n "$A" ] && APPS_IN+=("$A"); }
+    fi
+    [ ${#APPS_IN[@]} -gt 0 ] || die "where are your apps? --apps /var/www"
+    [ -n "$EMAIL" ] || die "an e-mail is needed for the first account (--email)"
+    PASS=$(secret 15)
+    ( umask 077; cat > .env <<EOF
+# NightWatch settings and secrets. Keep this file private (and in your backups of this folder).
+# stable: the signed releases (update: the newest one); dev: the dev builds, image tag dev (update: the newest dev build)
+CHANNEL=$CHANNEL
+NIGHTWATCH_VERSION=$([ "$CHANNEL" = dev ] && echo dev || cat VERSION 2>/dev/null || echo latest)
+GET_URL=$GET_DEFAULT
+# the banner and e-mail about new releases: not for a dev install, which follows the dev builds
+UPDATE_CHECK=$([ "$CHANNEL" = dev ] && echo off || echo on)
+PORT=$PORT
+PUBLIC_URL=
+# the daily scan: at this time, in this time zone
+SCAN_AT=04:00
+TZ=$(host_tz)
+ADMIN_EMAIL=$EMAIL
+ADMIN_PASSWORD=$PASS
+DB_PASSWORD=$(secret 24)
+DB_ROOT_PASSWORD=$(secret 24)
+SECRET_KEY=$(secret 32)
+# alerts by e-mail (your mail server) and Slack: fill in, then $CMD start
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASS=
+MAIL_FROM=
+SLACK_WEBHOOK=
+EOF
+    )
+    ok ".env written (600): its secrets were made here and stay here"
+    write_folders "${APPS_IN[@]}"
+    set_address "$URL"
+    [ "$CHANNEL" = dev ] && ok "channel dev: the dev builds (image tag dev), not the releases"
+    echo ""
+    echo "  First account: ${B}$EMAIL${R}, password: ${B}$PASS${R}  (change it after signing in)"
+    echo "  Next: $CMD start"
+    ;;
+  start)
+    need_docker; need_env
+    grep -q '^TZ=' .env || put TZ "$(host_tz)"   # installs from before the scan time: this server's time zone
+    dc up -d
+    echo "  starting (the first time, MySQL takes a minute)…"
+    wait_healthy || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
+    ok "NightWatch ($NAME$([ "$(get CHANNEL)" = dev ] && echo ", dev builds")) is running on this machine: http://127.0.0.1:$(get PORT)"
+    echo "    open it and sign in as $(get ADMIN_EMAIL) (the password: in .env, ADMIN_PASSWORD); the first time, a short wizard does the rest"
+    U=$(get PUBLIC_URL)
+    if [ -n "$U" ]; then
+      if curl -fsS -o /dev/null --max-time 5 "$U/healthz" 2>/dev/null; then ok "and at ${B}$U${R}"
+      else warn "$U does not answer yet: your web server must forward it to 127.0.0.1:$(get PORT) (README: \"Its address\")"; fi
+    fi
+    ;;
+  address) need_env; shift; [ $# -gt 0 ] || die "$CMD address nightwatch.example.fr   (or: none)"
+    set_address "$1"
+    if [ -n "$(cid nightwatch)" ]; then dc up -d nightwatch >/dev/null 2>&1; wait_healthy && ok "restarted"; fi ;;
+  folders) need_env; shift; write_folders "$@"; if [ -n "$(cid nightwatch)" ]; then dc up -d nightwatch >/dev/null 2>&1; wait_healthy && ok "restarted: it scans them now (Scan now in the dashboard)"; fi ;;
+  stop) need_env; dc stop; ok "stopped (the data stays)" ;;
+  status) need_docker; banner; installs ;;
+  down|remove)
+    # down: take one NightWatch of this server down (its containers stop and go); its folder, settings and database stay, and
+    # `start` brings it back as it was. remove: that one gone for good (containers, database, folder, command), a backup kept first
+    # in /var/backups/nightwatch. Which one: named (its command or folder: nightwatch-dev, /opt/nightwatch-dev), or asked.
+    ACT="$1"; need_docker; installs; echo
+    [ ${#DIRS[@]} -gt 0 ] || die "no NightWatch on this server"
+    pick="${2:-}"
+    if [ -z "$pick" ]; then
+      [ -r /dev/tty ] || die "which one? $CMD $ACT <its command or folder> (see the list above)"
+      printf "  Which one to %s? [1-%s, or nothing to cancel] " "$([ "$ACT" = down ] && echo "take down" || echo "remove for good")" "${#DIRS[@]}" > /dev/tty
+      read -r pick < /dev/tty; [ -n "$pick" ] || { echo "  nothing changed"; exit 0; }
+    fi
+    T=""
+    if [[ "$pick" =~ ^[0-9]+$ ]]; then [ "$pick" -ge 1 ] && [ "$pick" -le ${#DIRS[@]} ] && T="${DIRS[$((pick-1))]}"
+    else for i in "${!DIRS[@]}"; do
+      { [ "$pick" = "${CMDS[$i]}" ] || [ "$(readlink -f "$pick" 2>/dev/null)" = "${DIRS[$i]}" ]; } && { T="${DIRS[$i]}"; break; }; done; fi
+    [ -n "$T" ] || die "no such NightWatch here: $pick (see the list above)"
+    TN=$(basename "$T" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'); TC=$(cmd_of "$T")
+    if [ "$ACT" = down ]; then
+      if [ -z "${2:-}" ]; then
+        printf "  Take %s down (%s)? Its data stays. [y/N] " "$TC" "$T" > /dev/tty; read -r yes < /dev/tty
+        case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
+      fi
+      (cd "$T" && docker compose -p "$TN" down) || die "could not take it down"
+      ok "$TC is down ($T). Its data is kept: $TC start brings it back"; exit 0
+    fi
+    # remove: always confirmed by typing its command's name, even when named on the command line
+    [ -r /dev/tty ] || die "remove asks you to confirm: run it in a terminal"
+    warn "this deletes $TC for good: its containers, its database (every scan, user and setting), its folder $T and its command"
+    printf "  To confirm, type its name (%s): " "$TC" > /dev/tty; read -r yes < /dev/tty
+    [ "$yes" = "$TC" ] || { echo "  nothing changed"; exit 0; }
+    # a backup first, kept outside the folder that goes
+    KEEP=/var/backups/nightwatch; mkdir -p "$KEEP" && chmod 700 "$KEEP"
+    if F=$(cd "$T" && ./nightwatch backup >/dev/null 2>&1 && ls -1t backups/nightwatch-*.sql.gz | head -1) && [ -f "$T/$F" ]; then
+      mv "$T/$F" "$KEEP/$TN-$(basename "$F")"; ok "backup kept: $KEEP/$TN-$(basename "$F")"
+    else
+      printf "  No backup could be made (is it running? the database must be). Remove it anyway? [y/N] " > /dev/tty; read -r yes < /dev/tty
+      case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
+    fi
+    (cd "$T" && docker compose -p "$TN" down -v --remove-orphans) || die "could not remove its containers: nothing else was deleted"
+    for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
+      [ -L "$l" ] && [ "$(readlink -f "$l")" = "$T/nightwatch" ] && rm -f "$l"; done
+    rm -rf "$T"
+    ok "$TC is removed ($T)"
+    exit 0
+    ;;
+  logs) need_env; dc logs -f --tail 100 nightwatch ;;
+  backup) need_docker; backup >/dev/null ;;
+  restore) need_docker; restore "${2:-}"; dc up -d nightwatch; wait_healthy && ok "running again" ;;
+  update)
+    need_docker; need_env
+    if [ "$(get CHANNEL)" = dev ]; then
+      # the dev builds: the image tag dev, pushed by scripts/release.sh --dev. Not signed releases: no version to compare, so the
+      # image itself is (pulled first: the running one is untouched until then). Its own files (this one, the compose file) stay.
+      REPO=$(get NIGHTWATCH_IMAGE); REPO="${REPO:-ghcr.io/linexa-eu/nightwatch}"
+      RUNNING=$(docker inspect --format '{{.Image}}' "$(cid nightwatch)" 2>/dev/null || true)
+      put NIGHTWATCH_VERSION dev
+      if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then dc pull nightwatch || die "could not download the dev build: nothing changed"; fi
+      NEW_ID=$(docker image inspect --format '{{.Id}}' "$REPO:dev" 2>/dev/null || true)
+      [ -n "$RUNNING" ] && [ "$RUNNING" = "$NEW_ID" ] && { ok "already on the newest dev build"; exit 0; }
+      echo "${B}Update: the newest dev build${R}"
+      FILE=$(backup)
+      dc up -d nightwatch
+      if wait_healthy; then ok "the new dev build is running (the backup before it: $FILE)"; exit 0; fi
+      warn "the new dev build did not start: going back to the one before, and the backup"
+      dc logs --tail 20 nightwatch || true
+      [ -n "$RUNNING" ] || die "no build before it to go back to: $CMD logs"
+      docker tag "$RUNNING" "$REPO:rollback"; put NIGHTWATCH_VERSION rollback
+      restore "$FILE"
+      dc up -d nightwatch
+      wait_healthy && die "back on the dev build before, with the data as it was. The new one was not kept (see the logs above)" \
+                   || die "the build before does not start either: $CMD logs"
+    fi
+    OLD=$(get NIGHTWATCH_VERSION); NEW="${2:-}"; LATEST=$(release latest)
+    if [ -z "$NEW" ]; then NEW="$LATEST"; [ -n "$NEW" ] || die "could not read the newest release (is NightWatch running? $CMD status). Or name it: $CMD update 1.2.0"; fi
+    [ "$NEW" = "$OLD" ] && { ok "already on $NEW, the newest"; exit 0; }
+    # this script and docker-compose.yml from the release, each checked against the sha256 the signed release gives
+    FILES=()
+    if [ "$NEW" = "$LATEST" ]; then
+      GET=$(get GET_URL); GET="${GET:-$GET_DEFAULT}"
+      for f in docker-compose.yml nightwatch; do
+        want=$(release sha256 "$f"); [ -n "$want" ] || continue
+        curl -fsSL "$GET/$f" -o ".new.$f" 2>/dev/null || { rm -f ".new.$f"; warn "could not download $f: the current one is kept"; continue; }
+        if [ "$(sha256sum ".new.$f" | cut -d' ' -f1)" != "$want" ]; then rm -f ".new.$f"; die "$f does not match the signed release: nothing changed"; fi
+        if cmp -s ".new.$f" "$f"; then rm -f ".new.$f"; else FILES+=("$f"); fi
+      done
+    fi
+    swap_files() { for f in "${FILES[@]}"; do cp -p "$f" ".old.$f"; chmod --reference="$f" ".new.$f"; mv ".new.$f" "$f"; done; }
+    back_files() { for f in "${FILES[@]}"; do [ -f ".old.$f" ] && mv ".old.$f" "$f"; done; }
+    REPO=$(get NIGHTWATCH_IMAGE); REPO="${REPO:-ghcr.io/linexa-eu/nightwatch}"
+    OLD_ID=$(docker image inspect --format '{{.Id}}' "$REPO:$OLD" 2>/dev/null || true)   # kept: a pull of the same tag replaces it
+    echo "${B}Update: $OLD → $NEW${R}"
+    FILE=$(backup)
+    put NIGHTWATCH_VERSION "$NEW"
+    swap_files
+    if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then dc pull nightwatch || { put NIGHTWATCH_VERSION "$OLD"; back_files; die "could not download $NEW: nothing changed"; }; fi
+    dc up -d nightwatch
+    if wait_healthy; then rm -f .old.*; ok "NightWatch $NEW is running (the backup before it: $FILE)"; exit 0; fi
+    back_files
+    warn "$NEW did not start: going back to $OLD and the backup"
+    dc logs --tail 20 nightwatch || true
+    if [ -n "$OLD_ID" ]; then docker tag "$OLD_ID" "$REPO:rollback"; put NIGHTWATCH_VERSION rollback; else put NIGHTWATCH_VERSION "$OLD"; fi
+    restore "$FILE"
+    dc up -d nightwatch
+    wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
+                 || die "the previous version does not start either: $CMD logs"
+    ;;
+  help|-h|--help) banner; sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $1 ($CMD help)" ;;
+esac
