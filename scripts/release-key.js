@@ -5,7 +5,9 @@
 // SENTRIXA_KEY_DIR puts the private key elsewhere (a rehearsal's throwaway key).
 //
 // A new key must be trusted everywhere the old one was, or every release signed with it is refused:
-//   - SentriXaBackend shared/release-key.pem: built into the image, installed apps check releases.json with it;
+//   - every released nightwatch command carries the key (scripts/release.sh writes it in): installs trust the key of the
+//     command they run, so the first release carrying a new key must be signed with the old one (not supported by
+//     scripts/release.sh yet: plan it);
 //   - linexa-infra site.pull.key: the key get.sentrixa.fr's server checks releases.json with before it publishes.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -21,4 +23,4 @@ fs.writeFileSync(priv, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mo
 fs.writeFileSync(pub, publicKey.export({ type: 'spki', format: 'pem' }));
 console.log(`private key: ${priv} (keep it safe, never share it)
 public key:  ${pub} (commit it)
-Then trust it where the old one was: SentriXaBackend shared/release-key.pem (a new image), linexa-infra site.pull.key.`);
+Then trust it where the old one was: a release carrying it, signed with the old key; linexa-infra site.pull.key.`);

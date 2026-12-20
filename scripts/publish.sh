@@ -5,8 +5,8 @@
 # is needed, and pushing is not enough: a release needs the signing key.
 #   scripts/publish.sh
 # First the same checks here, on what is committed (not the working tree): releases.json signed by release-key.pem, for
-# nightwatch, every file it lists as signed; not older than origin/main; release-key.pem the one installed apps trust
-# (SentriXaBackend shared/release-key.pem, or NIGHTWATCH_APP_KEY); the image and get address the real ones (or the same
+# nightwatch, every file it lists as signed; not older than origin/main; the released nightwatch carrying release-key.pem
+# (installs check the next releases with it); the image and get address the real ones (or the same
 # NIGHTWATCH_REGISTRY / NIGHTWATCH_GET_URL as the rehearsal's release.sh); every commit to push by noreply@sentrixa.fr.
 # The rest of the repo (src/, scripts/, docs/, README.md) is pushed too: the server publishes only the files the signed
 # releases.json lists.
@@ -27,13 +27,12 @@ read -r VERSION IMAGE < <(node scripts/releases.js verify --dir "$TMP" --key "$T
   || die "nothing pushed: the committed release is not signed by release-key.pem or a file does not match it (scripts/release.sh)"
 ok "release $VERSION, signed, every file as signed"
 
-# 2. the key installed apps check it with (a new key must change there too, or every install refuses the release)
-APP_KEY="${NIGHTWATCH_APP_KEY:-$(pwd)/../SentriXaBackend/shared/release-key.pem}"
-if [ -f "$APP_KEY" ]; then
-  cmp -s <(tr -d '\r' < "$APP_KEY" | sed '/^$/d') <(sed '/^$/d' "$TMP/release-key.pem") \
-    || die "nothing pushed: release-key.pem is not the key installed apps trust ($APP_KEY): they would refuse this release"
-  ok "the key installed apps trust"
-else echo "  ! $APP_KEY not found: not checked that installed apps trust release-key.pem"; fi
+# 2. the released command checks the next releases with release-key.pem (the key it carries)
+if EMBEDDED=$(node scripts/releases.js embedded-key "$TMP/nightwatch" 2>/dev/null); then
+  [ "$EMBEDDED" = "$(tr -d '\r' < "$TMP/release-key.pem" | sed '/^$/d')" ] \
+    || die "nothing pushed: the released nightwatch carries another key than release-key.pem (scripts/release.sh writes it)"
+  ok "the released nightwatch carries release-key.pem"
+else echo "  ! the released nightwatch ($VERSION) predates the key it carries: it checks releases through the app"; fi
 
 # 3. the real image and get address, unless this is a rehearsal with the same settings as its release
 [ "$IMAGE" = "$REPO" ] || die "nothing pushed: the release's image is $IMAGE, not $REPO (a rehearsal? the same NIGHTWATCH_REGISTRY)"

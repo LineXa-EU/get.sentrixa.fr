@@ -7,14 +7,13 @@
 #   0. the release published now (origin/main), checked with the real public key, goes live
 #   1. a release whose image does not exist is refused
 #   2. 0.4.2 (with a new key: its list of versions starts again), publish.sh, the pull: live
-#   3. 0.4.3: publish, pull: live, and its list keeps 0.4.2; installed apps' own check (SentriXaBackend) accepts it
+#   3. 0.4.3: publish, pull: live, and its list keeps 0.4.2; the released nightwatch carries the key and checks the release itself
 #   4. a tampered file: publish.sh refuses it; pushed anyway, the pull refuses it and the live files stay
 #   5. an older signed release pushed: the pull refuses it
 # Everything is removed at the end (the registry container too). Exit 0 only if every step went as expected.
 set -euo pipefail
 SRC="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 PULL="${NIGHTWATCH_PULL_SCRIPT:-$SRC/../linexa-infra/roles/site_pull/files/linexa-signed-pull}"
-APP="${NIGHTWATCH_APP_DIR:-$SRC/../SentriXaBackend}"
 [ -f "$PULL" ] || { echo "no pull script at $PULL (NIGHTWATCH_PULL_SCRIPT)"; exit 1; }
 T=$(mktemp -d /tmp/nightwatch-rehearsal.XXXXXX)
 REG=nightwatch-rehearsal-registry
@@ -55,7 +54,6 @@ pull "$SRC/release-key.pem"
 step "a throwaway key for the rehearsal (the real one is not used)"
 (cd "$W" && SENTRIXA_KEY_DIR="$T/key" node scripts/release-key.js >/dev/null)
 G -C "$W" commit -q -am "Rehearsal: a throwaway release key"
-export NIGHTWATCH_APP_KEY="$W/release-key.pem"
 pass "key made, release-key.pem committed in the clone"
 
 step "1. a release without its image is refused"
@@ -73,20 +71,25 @@ grep -q 'localhost:5000/nightwatch' "$T/live/docker-compose.yml" && grep -q 'htt
 [ "$(ls "$T/live" | sort | tr '\n' ' ')" = "SHA256SUMS VERSION docker-compose.yml install.sh nightwatch releases.json " ] \
   && pass "live holds only the release (no src/, scripts/, docs/)" || fail "live holds: $(ls "$T/live")"
 
-step "3. 0.4.3: release, publish, pull; history kept; installed apps' check accepts it"
+step "3. 0.4.3: release, publish, pull; history kept; the released command checks it"
 (cd "$W" && scripts/release.sh 0.4.3 --notes "Rehearsal 0.4.3" --security)
 (cd "$W" && scripts/publish.sh)
 pull "$W/release-key.pem"
 [ "$(cat "$T/live/VERSION")" = 0.4.3 ] && pass "live: 0.4.3" || fail "0.4.3 not live"
 LIST=$(node -e "const d=require(process.argv[1]);console.log(JSON.parse(d.payload).versions.map(v=>v.version+(v.security?'!':'')).join(' '))" "$T/live/releases.json")
 [ "$LIST" = "0.4.3! 0.4.2" ] && pass "versions: $LIST" || fail "versions: $LIST"
-if [ -f "$APP/server/src/releases.js" ]; then
-  (cd "$APP" && node -e "
-    const r=require('./server/src/releases'), fs=require('fs');
-    const p=r.verify(JSON.parse(fs.readFileSync(process.argv[1],'utf8')), fs.readFileSync(process.argv[2],'utf8'));
-    if (p.latest!=='0.4.3' || !p.files.nightwatch) process.exit(1)" "$T/live/releases.json" "$W/release-key.pem") \
-    && pass "SentriXaBackend server/src/releases.js verifies it" || fail "the app's verify refuses it"
-else echo "  skip: no $APP/server/src/releases.js"; fi
+[ "$(cd "$W" && node scripts/releases.js embedded-key "$T/live/nightwatch")" = "$(sed '/^$/d' "$W/release-key.pem")" ] \
+  && pass "the released nightwatch carries the rehearsal key" || fail "the released nightwatch carries another key"
+# the released command itself reads the live release, as an install's update does (a stub docker: only the check runs)
+I="$T/install"; mkdir -p "$I" "$T/bin"; cp "$T/live/nightwatch" "$T/live/docker-compose.yml" "$I/"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"; chmod 755 "$T/bin/docker"
+printf 'CHANNEL=stable\nNIGHTWATCH_VERSION=0.4.3\nGET_URL=file://%s\n' "$T/live" > "$I/.env"
+OUT=$(PATH="$T/bin:$PATH" "$I/nightwatch" update 2>&1) && echo "$OUT" | grep -q "already on 0.4.3" \
+  && pass "the released nightwatch verifies the live release itself: $(echo $OUT | sed 's/.*✓ //')" || fail "nightwatch update: $OUT"
+mkdir "$T/other"; git -C "$SRC" show origin/main:releases.json > "$T/other/releases.json"   # signed, but by another key
+sed -i "s|^GET_URL=.*|GET_URL=file://$T/other|" "$I/.env"
+if OUT=$(PATH="$T/bin:$PATH" "$I/nightwatch" update 2>&1); then fail "it trusted a release signed by another key: $OUT"; fi
+echo "$OUT" | grep -q "not signed by our release key" && pass "and refuses one signed by another key" || fail "$OUT"
 
 step "4. a tampered file"
 LIVE_BEFORE=$(sha256sum "$T/live/nightwatch")

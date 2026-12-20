@@ -4,7 +4,8 @@
 # 1. checks: a clean git tree (the release is what is committed in src/), a version newer than VERSION, the signing key
 #    (~/.sentrixa/release.key, or SENTRIXA_KEY; node scripts/release-key.js made it, once), and that the image
 #    ghcr.io/linexa-eu/nightwatch:X.Y.Z exists (the dashboard's release, in SentriXaBackend, builds and pushes it)
-# 2. src/install.sh, src/nightwatch, src/docker-compose.yml copied to the repo root, the image and get address filled in
+# 2. src/install.sh, src/nightwatch, src/docker-compose.yml copied to the repo root, the image and get address filled in, and
+#    release-key.pem written into nightwatch (installs check releases.json with it, on the host)
 # 3. VERSION and SHA256SUMS written, releases.json signed: every version with its notes, and each file's sha256
 # 4. committed as "Release X.Y.Z" and tagged vX.Y.Z
 # Settings (environment), for a rehearsal on this machine:
@@ -51,6 +52,7 @@ trap 'echo "  ✗ stopped: the release files are put back as they were" >&2; git
 # what clients download: the image and the get address filled in
 fill() { sed -e "s|$IMAGE_DEFAULT|$REPO|g" -e "s|$GET_DEFAULT|$GET|g" "src/$1" > "$1"; }
 fill install.sh; fill nightwatch; fill docker-compose.yml
+node scripts/releases.js embed-key nightwatch      # the key the command checks releases with: release-key.pem
 echo "$VERSION" > VERSION
 chmod 755 install.sh nightwatch; chmod 644 docker-compose.yml VERSION
 sha256sum docker-compose.yml nightwatch install.sh VERSION > SHA256SUMS

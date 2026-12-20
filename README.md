@@ -28,14 +28,16 @@ sudo nightwatch start
 
 ## How a release reaches the servers
 
-1. The dashboard's release (SentriXaBackend) pushes the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z`.
+1. The dashboard's release (SentriXaBackend) pushes the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z`. That tag is what tells
+   installs: once a day the app reads its image's X.Y.Z tags on ghcr.io, then shows a banner and sends one e-mail. So step 2
+   follows right after, or owners hear of a version `nightwatch update` cannot install yet.
 2. Here: `scripts/release.sh X.Y.Z --notes "…"`, then `scripts/publish.sh`: this repo is the clone of the public GitHub repo
    `LineXa-EU/get.sentrixa.fr`.
 3. get.sentrixa.fr's server pulls that repo every 5 minutes and publishes the root files, only if `releases.json` is signed by
    the key pinned on the server (linexa-infra), every file it lists matches, and the version is not older than the live one.
    It publishes nothing else: `src/`, `scripts/` and `docs/` are never served.
-4. Installs read `releases.json` once a day (checked with the key built into the image), show a banner, send one e-mail;
-   `sudo nightwatch update` takes the new version, each file checked against the signed release.
+4. `sudo nightwatch update` reads `releases.json` and checks it on the server itself, with the key the command carries (the app
+   plays no part): the newest version, its image, and the command and compose file, each checked against the signed release.
 
 Details: [docs/releasing.md](docs/releasing.md).
 
@@ -43,5 +45,8 @@ Details: [docs/releasing.md](docs/releasing.md).
 
 `release-key.pem` must be the same in three places, or releases are refused:
 - here (`scripts/release.sh` signs with the matching private key, `~/.sentrixa/release.key`, which never leaves that machine);
-- SentriXaBackend `shared/release-key.pem`, built into the image: installed apps check releases with it;
+- in every released `nightwatch` (`scripts/release.sh` writes it in): installs check releases with the key of the command
+  they run;
 - linexa-infra `products/sentrixa-get.yml`, `site.pull.key`: get.sentrixa.fr's server checks releases with it.
+
+The app (SentriXaBackend) holds no key and reads no release: it only announces new image tags.

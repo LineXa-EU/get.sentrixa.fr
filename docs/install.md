@@ -85,17 +85,15 @@ rest of the disk. Programs installed without a package (nvm, by hand, snap) are 
 
 ## New versions
 
-Once a day NightWatch reads `https://get.sentrixa.fr/releases.json`. It sends nothing; it only downloads that file. The file is
-signed by us, and the key that checks the signature is built into the image, so a file someone else made is refused. When a newer
-version is out:
+Once a day NightWatch reads the list of version tags of its image on ghcr.io (anonymously; it sends nothing). When a newer
+version is out, a banner shows on every page, Settings shows it under Version, and every account gets one e-mail (and Slack),
+once per version.
 
-- a banner shows on every page, red when it is a security fix;
-- Settings, under Version, shows what changed;
-- every account gets one e-mail (and Slack), once per version.
-
-To update, run `sudo nightwatch update`. It takes the newest version (checked), refreshes `docker-compose.yml` and
-`nightwatch` (each checked against the signed release), saves the database, then starts the new version. If the new version doesn't
-start, it goes back by itself to the previous version and data. To stop the daily check, put `UPDATE_CHECK=off` in `.env`.
+To update, run `sudo nightwatch update`. It reads `https://get.sentrixa.fr/releases.json` and checks it on this server: signed
+by our release key (the one the command carries; a file someone else made is refused), not older than the version running.
+Then it refreshes `docker-compose.yml` and `nightwatch` (each checked against the signed release), saves the database, and
+starts the new version. If the new version doesn't start, it goes back by itself to the previous version and data. It needs
+OpenSSL 3 and python3 on the server (Ubuntu 22.04 and Debian 12 have both).
 
 ## Every day
 

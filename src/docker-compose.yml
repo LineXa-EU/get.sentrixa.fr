@@ -30,9 +30,6 @@ services:
       PH_SMTP_PASS: ${SMTP_PASS:-}
       PH_MAIL_FROM: ${MAIL_FROM:-}
       PH_SLACK_WEBHOOK: ${SLACK_WEBHOOK:-}
-      # new versions: read once a day from here (a signed file; nothing is sent); UPDATE_CHECK=off to stop it
-      PH_GET_URL: ${GET_URL:-}
-      PH_UPDATE_CHECK: ${UPDATE_CHECK:-on}
     ports:
       # this machine only: put nginx or Caddy in front for HTTPS (nightwatch help)
       - "127.0.0.1:${PORT:-8094}:8094"
