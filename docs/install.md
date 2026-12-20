@@ -66,8 +66,9 @@ the releases, on port 8096 unless `--port` says otherwise. `nightwatch-dev updat
 and the build before it back if the new one does not start). It shows no banner and sends no e-mail about releases. Setup
 refuses a port already in use.
 
-On a dev install, `update` replaces only the image: its own `nightwatch` and `docker-compose.yml` stay as they were installed.
-A newer command reaches it by hand for now (docs/releasing.md, "Dev installs").
+On a dev install, `update` also takes `nightwatch` and `docker-compose.yml` from the newest release, checked against its
+signature as on a prod install: never files of a dev build, which is not signed. (An install whose command is older than the
+releases after 0.4.1 replaces only the image: docs/releasing.md, "Dev installs", says how to bring it up to date once.)
 
 ## Alerts
 

@@ -12,7 +12,8 @@
 #                                 command; a backup is kept first in /var/backups/nightwatch
 #   nightwatch status             every NightWatch on this server (prod, dev, …): running or not, channel, version, port; then this one
 #   nightwatch update [VERSION]   the newest release (checked: signed by us), or VERSION: backup, new image, health check; goes back
-#                                 to the old one (and the backup) if it fails. Its own files (this one, docker-compose.yml) too.
+#                                 to the old one (and the backup) if it fails. Its own files (this one, docker-compose.yml) too,
+#                                 from the newest signed release (on a dev install too: the newest dev build, and those files)
 #   nightwatch backup             the database, into ./backups (the last 14 are kept)
 #   nightwatch restore FILE       put a backup back (the current data is replaced)
 set -euo pipefail
@@ -300,19 +301,38 @@ EOF
   restore) need_docker; restore "${2:-}"; dc up -d nightwatch; wait_healthy && ok "running again" ;;
   update)
     need_docker; need_env
+    # this script and docker-compose.yml from the newest signed release, each checked against the sha256 that release gives
+    # (asked of the running NightWatch, which has our public key) -> FILES, the changed ones, downloaded as .new.<file>.
+    # Only files signed by us: on a dev install too, whose image (a dev build) is not a signed release.
+    FILES=()
+    fetch_files() {
+      local GET f want; GET=$(get GET_URL); GET="${GET:-$GET_DEFAULT}"
+      for f in docker-compose.yml nightwatch; do
+        want=$(release sha256 "$f"); [ -n "$want" ] || continue
+        curl -fsSL "$GET/$f" -o ".new.$f" 2>/dev/null || { rm -f ".new.$f"; warn "could not download $f: the current one is kept"; continue; }
+        if [ "$(sha256sum ".new.$f" | cut -d' ' -f1)" != "$want" ]; then rm -f .new.*; die "$f does not match the signed release: nothing changed"; fi
+        if cmp -s ".new.$f" "$f"; then rm -f ".new.$f"; else FILES+=("$f"); fi
+      done
+    }
+    swap_files() { for f in "${FILES[@]}"; do cp -p "$f" ".old.$f"; chmod --reference="$f" ".new.$f"; mv ".new.$f" "$f"; done; }
+    back_files() { for f in "${FILES[@]}"; do [ -f ".old.$f" ] && mv ".old.$f" "$f"; done; }
     if [ "$(get CHANNEL)" = dev ]; then
-      # the dev builds: the image tag dev, pushed by scripts/release.sh --dev. Not signed releases: no version to compare, so the
-      # image itself is (pulled first: the running one is untouched until then). Its own files (this one, the compose file) stay.
+      # the dev builds: the image tag dev, pushed by the dashboard project. Not signed releases: no version to compare, so the
+      # image itself is (pulled first: the running one is untouched until then). Its own files (this one, the compose file):
+      # those of the newest signed release, as on a prod install, never files of a dev build.
       REPO=$(get NIGHTWATCH_IMAGE); REPO="${REPO:-ghcr.io/linexa-eu/nightwatch}"
       RUNNING=$(docker inspect --format '{{.Image}}' "$(cid nightwatch)" 2>/dev/null || true)
+      fetch_files
       put NIGHTWATCH_VERSION dev
-      if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then dc pull nightwatch || die "could not download the dev build: nothing changed"; fi
+      if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then dc pull nightwatch || { rm -f .new.*; die "could not download the dev build: nothing changed"; }; fi
       NEW_ID=$(docker image inspect --format '{{.Id}}' "$REPO:dev" 2>/dev/null || true)
-      [ -n "$RUNNING" ] && [ "$RUNNING" = "$NEW_ID" ] && { ok "already on the newest dev build"; exit 0; }
-      echo "${B}Update: the newest dev build${R}"
+      if [ -n "$RUNNING" ] && [ "$RUNNING" = "$NEW_ID" ] && [ ${#FILES[@]} -eq 0 ]; then ok "already on the newest dev build"; exit 0; fi
+      echo "${B}Update: the newest dev build${FILES[*]:+, and from the newest release: ${FILES[*]}}${R}"
       FILE=$(backup)
+      swap_files
       dc up -d nightwatch
-      if wait_healthy; then ok "the new dev build is running (the backup before it: $FILE)"; exit 0; fi
+      if wait_healthy; then rm -f .old.*; ok "the newest dev build is running${FILES[*]:+, with ${FILES[*]} from the newest release} (the backup before it: $FILE)"; exit 0; fi
+      back_files
       warn "the new dev build did not start: going back to the one before, and the backup"
       dc logs --tail 20 nightwatch || true
       [ -n "$RUNNING" ] || die "no build before it to go back to: $CMD logs"
@@ -325,19 +345,8 @@ EOF
     OLD=$(get NIGHTWATCH_VERSION); NEW="${2:-}"; LATEST=$(release latest)
     if [ -z "$NEW" ]; then NEW="$LATEST"; [ -n "$NEW" ] || die "could not read the newest release (is NightWatch running? $CMD status). Or name it: $CMD update 1.2.0"; fi
     [ "$NEW" = "$OLD" ] && { ok "already on $NEW, the newest"; exit 0; }
-    # this script and docker-compose.yml from the release, each checked against the sha256 the signed release gives
-    FILES=()
-    if [ "$NEW" = "$LATEST" ]; then
-      GET=$(get GET_URL); GET="${GET:-$GET_DEFAULT}"
-      for f in docker-compose.yml nightwatch; do
-        want=$(release sha256 "$f"); [ -n "$want" ] || continue
-        curl -fsSL "$GET/$f" -o ".new.$f" 2>/dev/null || { rm -f ".new.$f"; warn "could not download $f: the current one is kept"; continue; }
-        if [ "$(sha256sum ".new.$f" | cut -d' ' -f1)" != "$want" ]; then rm -f ".new.$f"; die "$f does not match the signed release: nothing changed"; fi
-        if cmp -s ".new.$f" "$f"; then rm -f ".new.$f"; else FILES+=("$f"); fi
-      done
-    fi
-    swap_files() { for f in "${FILES[@]}"; do cp -p "$f" ".old.$f"; chmod --reference="$f" ".new.$f"; mv ".new.$f" "$f"; done; }
-    back_files() { for f in "${FILES[@]}"; do [ -f ".old.$f" ] && mv ".old.$f" "$f"; done; }
+    # this script and docker-compose.yml: those of the newest release (an older VERSION named: the current ones stay)
+    [ "$NEW" = "$LATEST" ] && fetch_files
     REPO=$(get NIGHTWATCH_IMAGE); REPO="${REPO:-ghcr.io/linexa-eu/nightwatch}"
     OLD_ID=$(docker image inspect --format '{{.Id}}' "$REPO:$OLD" 2>/dev/null || true)   # kept: a pull of the same tag replaces it
     echo "${B}Update: $OLD → $NEW${R}"
@@ -356,6 +365,6 @@ EOF
     wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
                  || die "the previous version does not start either: $CMD logs"
     ;;
-  help|-h|--help) banner; sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) banner; sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 ($CMD help)" ;;
 esac

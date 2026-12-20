@@ -88,10 +88,13 @@ On 91.134.135.97, two installs side by side, each with its own folder, command, 
 | | Prod: https://nightwatch.linexa.cloud | Dev: https://nightwatch.linexa.dev |
 | --- | --- | --- |
 | Runs | the releases (this repo) | the dev builds: the image tag `dev` (SentriXaBackend) |
-| Update | `sudo nightwatch update`: image, command and compose file, all checked | `sudo nightwatch-<x> update`: the image only |
+| Update | `sudo nightwatch update`: the release's image, command and compose file, all checked | `sudo nightwatch-<x> update`: the newest dev build, and the newest release's command and compose file, checked |
 
-`sudo nightwatch status` (in the releases after 0.4.1) lists both, with their folders and commands. A change goes to dev first (a dev build,
-then the dev update), then into a release. A newer command reaches the dev install by hand: docs/releasing.md, "Dev installs".
+`sudo nightwatch status` (in the releases after 0.4.1) lists both, with their folders and commands. A change to the app goes
+to dev first (a dev build, then the dev update), then into a release. A change to the command (`src/`) reaches both with the
+next release. A dev install still on a command from 0.4.1 or before needs the newer one once by hand: docs/releasing.md,
+"Dev installs". If `nightwatch` is "command not found" there, the command has another name: `ls -l /usr/local/bin/nightwatch*`,
+or run it by its path (`sudo /path/to/the/folder/nightwatch status`).
 
 ## If something goes wrong
 

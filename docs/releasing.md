@@ -85,11 +85,17 @@ not here: `release.sh` commits.
 ## Dev installs
 
 A dev install (`setup --channel dev`, e.g. https://nightwatch.linexa.dev) follows the image tag `dev`, pushed by the dashboard
-project. `sudo nightwatch-<x> update` there replaces only the image; its `nightwatch` and `docker-compose.yml` stay as
-installed, because a dev build is not a signed release and files that are not signed by us never run as root on a server.
+project. `sudo nightwatch-<x> update` there takes the newest dev build, and also `nightwatch` and `docker-compose.yml` from
+the newest **signed release**, each checked against the sha256 that release gives (asked of the running NightWatch, which has
+our public key), exactly as on a prod install. Never files of a dev build: a dev build is not signed, and files that are not
+signed by us never run as root on a server. So a change to `src/` reaches dev installs with the next release, and the dev
+update only needs the dashboard's dev build for the app itself. A file that does not match stops the update before anything
+changes; if the new build does not start, the files go back with it.
 
-So a newer command reaches a dev install by hand, once it is in a published release, checked against that signed release by
-the running NightWatch (as `nightwatch update` does on a prod install). In the dev install's folder:
+`scripts/test-update.sh` tests this (and the prod update) without Docker: a stub `docker` plays the running NightWatch.
+
+The commands released up to 0.4.1 replace only the image on a dev install, so a dev install still on such a command needs
+the newer one once, by hand, after it is published. The same check, in the dev install's folder:
 
 ```bash
 P=$(basename "$PWD" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-')

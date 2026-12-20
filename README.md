@@ -21,6 +21,7 @@ sudo nightwatch start
 | `scripts/releases.js` | signs and checks `releases.json`, compares versions (used by the two above) |
 | `scripts/release-key.js` | makes the release signing key, once |
 | `scripts/rehearse.sh` | the whole flow on this machine (a local registry, a `file://` repo, the server's pull script), tampering included |
+| `scripts/test-update.sh` | tests `nightwatch update` (prod and dev) without Docker: only files matching the signed release replace the command's own |
 | `release-key.pem` | the release public key |
 | `docs/` | [install.md](docs/install.md) (for those who install it), [releasing.md](docs/releasing.md) (for us), [walkthrough.md](docs/walkthrough.md) |
 | the root: `install.sh`, `nightwatch`, `docker-compose.yml`, `VERSION`, `SHA256SUMS`, `releases.json` | **the signed release that get.sentrixa.fr serves**. Written by `scripts/release.sh`, never by hand: a change there that is not signed is refused |
