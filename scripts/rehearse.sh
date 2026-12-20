@@ -18,7 +18,11 @@ APP="${NIGHTWATCH_APP_DIR:-$SRC/../SentriXaBackend}"
 [ -f "$PULL" ] || { echo "no pull script at $PULL (NIGHTWATCH_PULL_SCRIPT)"; exit 1; }
 T=$(mktemp -d /tmp/nightwatch-rehearsal.XXXXXX)
 REG=nightwatch-rehearsal-registry
-cleanup() { docker rm -f "$REG" >/dev/null 2>&1 || true; rm -rf "$T"; }
+cleanup() {
+  docker rm -f "$REG" >/dev/null 2>&1 || true
+  docker rmi localhost:5000/nightwatch:0.4.2 localhost:5000/nightwatch:0.4.3 >/dev/null 2>&1 || true
+  rm -rf "$T"
+}
 trap cleanup EXIT
 step() { echo; echo "== $*"; }
 pass() { echo "  PASS $*"; }
