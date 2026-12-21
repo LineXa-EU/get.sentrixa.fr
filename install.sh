@@ -1,4 +1,5 @@
 #!/bin/sh
+RELEASE="0.4.2"   # the version of this installer and of the nwatch command it installs (written by scripts/release.sh)
 # NightWatch on this server, in one command, with no questions: it downloads two files (docker-compose.yml, nightwatch) into
 # /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here, the usual
 # app folders read-only: others with nwatch add folder; the first free port from 8094) and starts it, then shows the dashboard's address and its login, once.
@@ -29,6 +30,7 @@ CMD="${NAME:-$DIR/nightwatch}"
 # its short name, made by the command itself (nwatch): the one to show, when it is this install's
 SHORT="nwatch${NAME#nightwatch}"; [ -n "$NAME" ] && [ "$(readlink "/usr/local/bin/$SHORT" 2>/dev/null)" = "$DIR/nightwatch" ] && CMD="$SHORT"
 [ -f .env ] && { echo "  NightWatch is installed here already ($DIR): nothing changed."
+  echo "    The command there: $(cat VERSION 2>/dev/null || echo unknown). This installer: $RELEASE."
   echo "    Its newest version, data kept:  sudo $CMD update"
   echo "    Start over (a backup is kept):  sudo $CMD remove, then this command again"; exit 0; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -42,5 +44,5 @@ if [ -n "$NAME" ]; then
 else echo "  ! no free command name (nightwatch, nightwatch-$BASE): use $DIR/nightwatch"; fi
 # set up and started. Their input is not this script's (`curl … | sh` reads the script from stdin): setup asks nothing.
 case "$BASE" in *-dev) case " $* " in *" --channel "*) ;; *) set -- "$@" --channel dev ;; esac ;; esac
-NIGHTWATCH_FROM_INSTALL=1 ./nightwatch setup "$@" < /dev/null || die "setup stopped (see above): fix it, remove $DIR/.env if it was written, then run this again"
+NIGHTWATCH_FROM_INSTALL="$RELEASE" ./nightwatch setup "$@" < /dev/null || die "setup stopped (see above): fix it, remove $DIR/.env if it was written, then run this again"
 ./nightwatch start < /dev/null || die "it did not start (see above). Then: $CMD start"

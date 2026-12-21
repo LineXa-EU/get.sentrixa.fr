@@ -8,7 +8,9 @@ Two projects, two releases, each on its own, with its own number:
 | `install.sh`, `nightwatch`, `docker-compose.yml` | this repo | commit, then `scripts/release.sh publish`: nothing to do there |
 
 An install and `nwatch update` (`nightwatch`, the same command) take the app's newest version from ghcr.io, and this command with its compose file from
-get.sentrixa.fr. `VERSION` here is the number of these files, not the app's: `publish` counts it up by itself.
+get.sentrixa.fr. `VERSION` here is the number of these files, not the app's: `publish` counts it up by itself. It is also
+on the second line of `install.sh` and `nightwatch`; on a server, `nwatch version` gives both numbers. What is live:
+`curl -fsSL https://get.sentrixa.fr/install.sh | sed -n 2p`.
 
 Why not a plain `git push`: these files run as root on clients' servers, so get.sentrixa.fr and every install take only what
 our key signed. `publish` is that push, with the signature. After a plain push the site keeps the files it had.
@@ -25,13 +27,13 @@ a new key must be signed with the old one (and linexa-infra changed at the same 
 
 ## This repo: try it, then publish
 
-Commit your edits to `install.sh`, `nightwatch`, `docker-compose.yml`, then:
+After editing `install.sh`, `nightwatch` or `docker-compose.yml`: try, commit, publish.
 
 **1. Try it.** The same steps are in install.md.
 On this machine only (WSL Ubuntu, or any Linux with Docker, git, node, python3, curl), nothing sent anywhere. The script finds
 the app's newest version on ghcr.io by itself, as a real install does; only the files and their (test) signature are local.
 
-1. Prepare: what is committed here, signed with a test key, served at `http://127.0.0.1:8099` in place of get.sentrixa.fr:
+1. Prepare: the files as they are here (committed or not), signed with a test key, served at `http://127.0.0.1:8099` in place of get.sentrixa.fr:
 
    ```bash
    cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try
@@ -46,7 +48,7 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
 3. Add your folder, `sudo nwatch-test add folder /root/linexa`, then use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
    `help`.
 
-4. An update: change something, commit, then:
+4. An update: change something, then:
 
    ```bash
    scripts/release.sh try && sudo nwatch-test update
@@ -63,7 +65,7 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
 
 The test key and its count stay in `~/.sentrixa/try`, so a test install takes the next try. The real key is not used.
 
-**2. Publish.** One command, in place of `git push`:
+**2. Commit, then publish.** One command, in place of `git push`:
 
 ```bash
 cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh publish

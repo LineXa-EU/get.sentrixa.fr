@@ -1,4 +1,5 @@
 #!/bin/bash
+RELEASE="0.4.2"   # the version of this command (written by scripts/release.sh); the app has its own
 # NightWatch, self-hosted: the one command to run it. `nwatch` for short, the same command. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
 #   nwatch password           a new password for the first account, shown once (the old one stops working)
@@ -8,6 +9,7 @@
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
 #   nwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
 #                                 DNS, HTTPS and the web server in front stay yours: it forwards the address to 127.0.0.1:PORT
+#   nwatch version             the version of NightWatch, and of this command
 #   nwatch folders                        the folders it reads (the apps', shared read-only with NightWatch)
 #   nwatch add folder DIR… | remove folder DIR…   (or: folders add DIR…, folders remove DIR…) add some, or take some off the list (nothing on the disk changes); restarts it
 #   nwatch folders DIR…                   exactly these instead
@@ -249,7 +251,9 @@ ART
   echo ""
   for i in "${!night[@]}"; do printf '  %s%-26s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "$R"; done
   printf '  %sby SentriXa  ·  keeps watch over your server'"'"'s software%s\n' "$D" "$R"
-  [ -z "$ver" ] || printf '\n  %sNightWatch %s%s\n' "$B" "$ver" "$R"
+  echo ""
+  [ -z "$ver" ] || printf '  %sNightWatch %s%s\n' "$B" "$ver" "$R"
+  printf '  %snwatch command %s%s\n' "$D" "$RELEASE" "$R"
   echo ""
 }
 
@@ -417,6 +421,7 @@ show_help() {
   row "restore FILE"      "put a backup back (the current data is replaced)"
   sec "Settings"
   row "address DOMAIN"    "the address you open it at; none: this machine only"
+  row "version"           "of NightWatch, and of this command"
   row "folders"           "the folders with your apps it reads, read-only"
   row "add folder DIR"    "add one"
   row "remove folder DIR" "take one off the list; your files stay"
@@ -446,7 +451,7 @@ case "${1:-help}" in
     else APP_VERSION=$(app_latest "${NIGHTWATCH_IMAGE:-ghcr.io/linexa-eu/nightwatch}") || APP_VERSION=latest; fi
     banner
     title "Setting up NightWatch ($NAME) in $PWD"
-    [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "downloaded and checked against SHA256SUMS; the command: $CMD"
+    [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "installer $NIGHTWATCH_FROM_INSTALL, checked against SHA256SUMS; the command: $CMD"
     [ "$APP_VERSION" != latest ] || warn "could not read the versions on the registry: the image tagged latest is taken"
     need_docker
     # every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
@@ -626,7 +631,7 @@ EOF
       read_release || { warn "could not download $GET/releases.json: this command and docker-compose.yml stay as they are"; return 0; }
       # never back to older files (a signed old releases.json served again)
       if newer "$(grep -xE '[0-9]+\.[0-9]+\.[0-9]+' VERSION 2>/dev/null || echo 0.0.0)" "$REL_RELEASE"; then
-        warn "the files there ($REL_RELEASE) are older than these ($(cat VERSION)): these are kept"; return 0; fi
+        warn "the files there ($REL_RELEASE) are older than these ($RELEASE): these are kept"; return 0; fi
       for f in docker-compose.yml nightwatch VERSION; do
         want=$(release_sha256 "$f"); [ -n "$want" ] || continue
         curl -fsSL "$GET/$f" -o ".new.$f" 2>/dev/null || { rm -f ".new.$f"; warn "could not download $f: the current one is kept"; continue; }
@@ -700,6 +705,11 @@ EOF
     wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
                  || die "the previous version does not start either: $CMD logs"
     ;;
+  version|-v|--version)
+    v=$({ [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true)
+    if [ "$v" = dev ]; then v=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(cid nightwatch 2>/dev/null)" 2>/dev/null | sed -n 's/^PH_VERSION=//p') || true; v="${v:-dev build}"; fi
+    echo "  NightWatch         ${v:-not set up yet}"
+    echo "  nwatch command     $RELEASE" ;;
   help|-h|--help) banner; show_help ;;
   *) die "unknown command: $1 ($CMD help)" ;;
 esac

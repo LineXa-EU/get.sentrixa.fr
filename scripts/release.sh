@@ -9,9 +9,9 @@
 #   scripts/release.sh sign
 #        the first half only, nothing pushed: the next number in VERSION, SHA256SUMS, releases.json, committed.
 #   scripts/release.sh try | try stop
-#        before publishing: what is committed, signed with a test key (kept on this machine) and served at
+#        before publishing: the files as they are, committed or not, signed with a test key (kept on this machine) and served at
 #        http://127.0.0.1:8099, to install it as an owner would, with the app's newest version from ghcr.io. After a change:
-#        commit, try again, then update the test install. stop: no longer served.
+#        try again, then update the test install. stop: no longer served.
 #   scripts/release.sh key
 #        makes the signing key, once: ~/.sentrixa/release.key (never in a repo) and release-key.pem.
 #
@@ -79,6 +79,8 @@ cmd_sign() {
   sed -i -e "s|$IMAGE_DEFAULT|$REPO|g" -e "s|$GET_DEFAULT|$GET|g" install.sh nightwatch docker-compose.yml
   node scripts/releases.js embed-key nightwatch      # the key the command checks the files with: release-key.pem
   echo "$VERSION" > VERSION
+  sed -i "s|^RELEASE=\"[^\"]*\"|RELEASE=\"$VERSION\"|" install.sh nightwatch     # said in the files too
+  [ "$(grep -c "^RELEASE=\"$VERSION\"" install.sh nightwatch | grep -c ':1$')" = 2 ] || { echo "no RELEASE line in install.sh or nightwatch" >&2; false; }
   chmod 755 install.sh nightwatch; chmod 644 docker-compose.yml VERSION
   sha256sum docker-compose.yml nightwatch install.sh VERSION > SHA256SUMS
   node scripts/releases.js sign --dir . --version "$VERSION" --app "$APP" --image "$REPO" >/dev/null
@@ -140,8 +142,7 @@ cmd_try() {
     "")
       for c in docker git node python3 curl; do command -v $c >/dev/null || die "$c is needed"; done
       title "Local try"
-      # a clone of what is committed, with the test key; the clone stays from one try to the next (its signed history)
-      [ -z "$(git status --porcelain)" ] || warn "changes not committed are not in it"
+      # a clone, with the test key; the clone stays from one try to the next (its signed history)
       br=$(git rev-parse --abbrev-ref HEAD)
       if [ ! -d "$W/repo" ]; then
         mkdir -p "$W/get"; git clone -q "$SRC" "$W/repo"
@@ -152,8 +153,15 @@ cmd_try() {
         git -C "$W/repo" ls-tree -r --name-only FETCH_HEAD | grep -vxE 'releases.json|release-key.pem|VERSION|SHA256SUMS' \
           | (cd "$W/repo" && xargs git checkout -q FETCH_HEAD --)
       fi
-      G -C "$W/repo" commit -q -am "Local try: $(git rev-parse --short HEAD)" || true
-      ok "what is committed here ($(git rev-parse --short HEAD))"
+      # and the edits not committed yet: tested first, committed after
+      local f n=0
+      while IFS= read -r -d '' f; do
+        case "$f" in releases.json|release-key.pem|VERSION|SHA256SUMS) continue ;; esac
+        [ -f "$f" ] || continue
+        mkdir -p "$W/repo/$(dirname "$f")"; cp -p "$f" "$W/repo/$f"; n=$((n + 1))
+      done < <({ git diff --name-only -z HEAD; git ls-files -o --exclude-standard -z; })
+      git -C "$W/repo" add -A; G -C "$W/repo" commit -q -m "Local try: $(git rev-parse --short HEAD)" || true
+      ok "the files as they are here ($(git rev-parse --short HEAD)$([ "$n" = 0 ] || echo ", and $n file(s) not committed yet"))"
       # signed as publish does (the app's newest version found on ghcr.io there), then served as get.sentrixa.fr would
       local V LAST; V=$(bump "$W/repo/VERSION"); LAST=$(cat "$K/last-version" 2>/dev/null || true)
       if [ -n "$LAST" ] && [ "$(node scripts/releases.js cmp "$V" "$LAST")" != 1 ]; then echo "$LAST" > "$W/.last"; V=$(bump "$W/.last"); fi

@@ -117,6 +117,7 @@ the files as they are.
 |---|---|
 | `nwatch status` | every NightWatch on this server (prod, dev): running or down, version, port, address, folder |
 | `nwatch password` | a new password for the first account, shown once; the old one stops working |
+| `nwatch version` | the version of NightWatch, and of this command |
 | `nwatch logs` | its log |
 | `nwatch backup` | the database into `./backups` (the last 14 are kept). Back up `.env` too: without it the agents' tokens can't be read |
 | `nwatch restore FILE` | put a backup back |
@@ -130,7 +131,7 @@ the files as they are.
 On this machine only (WSL Ubuntu, or any Linux with Docker, git, node, python3, curl), nothing sent anywhere. The script finds
 the app's newest version on ghcr.io by itself, as a real install does; only the files and their (test) signature are local.
 
-1. Prepare: what is committed here, signed with a test key, served at `http://127.0.0.1:8099` in place of get.sentrixa.fr:
+1. Prepare: the files as they are here (committed or not), signed with a test key, served at `http://127.0.0.1:8099` in place of get.sentrixa.fr:
 
    ```bash
    cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try
@@ -145,7 +146,7 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
 3. Add your folder, `sudo nwatch-test add folder /root/linexa`, then use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
    `help`.
 
-4. An update: change something, commit, then:
+4. An update: change something, then:
 
    ```bash
    scripts/release.sh try && sudo nwatch-test update
