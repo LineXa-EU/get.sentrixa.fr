@@ -27,7 +27,7 @@ cd /root/linexa/SentriXa-nightwatch-get
 git commit …                                             # your edits to install.sh, nightwatch, docker-compose.yml
 ```
 
-**1. Local (WSL).** A release of what is committed, signed with a throwaway key, served on this machine only, installed as
+**1. Local (WSL).** A release of what is committed, signed with a test key kept on this machine, served on this machine only, installed as
 an owner would. The same steps are in install.md, "Try it on your own machine first".
 
 Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent

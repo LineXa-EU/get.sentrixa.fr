@@ -11,7 +11,7 @@
 #        get.sentrixa.fr's checks on what is committed, then pushes main (the public repo LineXa-EU/get.sentrixa.fr; the
 #        server publishes it within 5 minutes). Nothing pushed if a check fails.
 #   scripts/release.sh try [--app DIR | --image IMAGE] | try next | try stop
-#        before a release: what is committed, released for real in a clone with a throwaway key, its image in a local registry,
+#        before a release: what is committed, released for real in a clone with a test key (kept on this machine), its image in a local registry,
 #        served at http://127.0.0.1:8099, to install it as an owner would. The dashboard: built at each release from its folder
 #        as it is (default /root/linexa/SentriXaBackend, or --app DIR), or a given --image. next: one more release, with what is
 #        committed here and the dashboard built again (an update); stop: everything removed but the test install.
@@ -147,7 +147,10 @@ cmd_publish() {
 cmd_try() {
   local SRC W REG=nightwatch-local-registry IMAGE br
   SRC="$PWD"; W="${NIGHTWATCH_TRY_DIR:-/tmp/nightwatch-local}"
-  export NIGHTWATCH_REGISTRY=localhost:5001/nightwatch NIGHTWATCH_GET_URL=http://127.0.0.1:8099 SENTRIXA_KEY="$W/key/release.key"
+  # the test key and the last version: kept on this machine across try stop and try (not the real key), so a test install
+  # always trusts the next local release and never sees an older version
+  local K="${NIGHTWATCH_TRY_KEY_DIR:-$HOME/.sentrixa/try}"
+  export NIGHTWATCH_REGISTRY=localhost:5001/nightwatch NIGHTWATCH_GET_URL=http://127.0.0.1:8099 SENTRIXA_KEY="$K/release.key"
   G() { git -c user.name="Local try" -c user.email=noreply@sentrixa.fr "$@"; }
   bump() { local a b c; IFS=. read -r a b c < "$1"; echo "$a.$b.$((c + 1))"; }
   serving() { [ -f "$W/http.pid" ] && kill -0 "$(cat "$W/http.pid")" 2>/dev/null; }
@@ -161,7 +164,10 @@ cmd_try() {
   # the dashboard of this release: built now from the dashboard's folder, as it is (the default: every release has its code as
   # it is now, uncommitted changes included), or a given image ($W/image)
   release() {
-    local v img app sha; v=$(bump "$W/repo/VERSION")
+    local v img app sha last; v=$(bump "$W/repo/VERSION")
+    last=$(cat "$K/last-version" 2>/dev/null || true)
+    if [ -n "$last" ] && [ "$(node scripts/releases.js cmp "$v" "$last")" != 1 ]; then
+      v=$(echo "$last" > "$W/.last"; bump "$W/.last"); fi
     if [ -f "$W/app" ]; then
       app=$(cat "$W/app"); img=nightwatch-local:app
       sha=$(git -C "$app" rev-parse --short HEAD 2>/dev/null || echo local)
@@ -171,11 +177,11 @@ cmd_try() {
     else img=$(cat "$W/image"); fi
     step "the app as $NIGHTWATCH_REGISTRY:$v" sh -c 'docker tag "$1" "$2" && docker push -q "$2"' _ "$img" "$NIGHTWATCH_REGISTRY:$v" \
       || die "could not push to the local registry"
-    step "release $v signed (throwaway key)" sh -c 'cd "$1" && NIGHTWATCH_NEW_HISTORY="$2" scripts/release.sh new "$3" --notes "Local try $3"' _ "$W/repo" "${1:+quiet}" "$v" \
+    step "release $v signed (test key)" sh -c 'cd "$1" && NIGHTWATCH_NEW_HISTORY="$2" scripts/release.sh new "$3" --notes "Local try $3"' _ "$W/repo" "${1:+quiet}" "$v" \
       || die "the release of $v was refused (see above)"
     mkdir -p "$W/get"
     for f in "${OUT[@]}"; do install -m 644 "$W/repo/$f" "$W/get/$f"; done
-    RELEASED=$v
+    RELEASED=$v; echo "$v" > "$K/last-version"
   }
   case "${1:-}" in
     stop)
@@ -193,7 +199,7 @@ cmd_try() {
         --image) echo "${3:?--image IMAGE}" > "$W/image"; rm -f "$W/app" ;;
         --app) readlink -f "${3:?--app DIR}" > "$W/app" ;;
         "") ;; *) die "scripts/release.sh try next [--image IMAGE | --app DIR]" ;; esac
-      # what is committed here now, into the clone; its own releases (VERSION, the signed history) and throwaway key stay
+      # what is committed here now, into the clone; its own releases (VERSION, the signed history) stay
       br=$(git rev-parse --abbrev-ref HEAD)
       title "Local try: one more release"
       G -C "$W/repo" fetch -q origin "$br"
@@ -216,13 +222,15 @@ cmd_try() {
       rm -rf "$W"; mkdir -p "$W/get"
       if [ -n "$IMAGE" ]; then echo "$IMAGE" > "$W/image"; else readlink -f "$APP" > "$W/app"; fi
       title "Local try"
-      hint "what is committed here, released for real with a throwaway key, on this machine only"
+      hint "what is committed here, released for real with the test key, on this machine only"
       docker rm -f "$REG" >/dev/null 2>&1 || true
       step "a registry on 127.0.0.1:5001" sh -c 'docker run -d --name "$1" -p 127.0.0.1:5001:5000 registry:2 >/dev/null &&
         for _ in $(seq 20); do curl -fs http://127.0.0.1:5001/v2/ >/dev/null && exit 0; sleep 0.5; done; exit 1' _ "$REG" || die "could not start the registry"
       git clone -q "$SRC" "$W/repo"
-      (cd "$W/repo" && SENTRIXA_KEY_DIR="$W/key" node scripts/releases.js keygen >/dev/null) && G -C "$W/repo" commit -q -am "Local try: a throwaway release key"
-      ok "a clone of what is committed ($(git rev-parse --short HEAD)), with a throwaway release key"
+      if [ -f "$K/release.key" ] && [ -f "$K/release-key.pem" ]; then cp "$K/release-key.pem" "$W/repo/release-key.pem"
+      else (cd "$W/repo" && SENTRIXA_KEY_DIR="$K" node scripts/releases.js keygen >/dev/null) && cp "$W/repo/release-key.pem" "$K/release-key.pem"; fi
+      G -C "$W/repo" commit -q -am "Local try: the test release key"
+      ok "a clone of what is committed ($(git rev-parse --short HEAD)), with the test key of this machine ($K)"
       release 1; serve; ok "served at $NIGHTWATCH_GET_URL (in the background, until try stop)"
       echo ""
       box "$GRN" "${B}Release $RELEASED is served: install it as an owner would${R}" "" \
