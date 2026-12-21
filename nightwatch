@@ -163,11 +163,26 @@ folder_problem() {
     /|/etc|/usr|/var|/proc|/sys|/dev|/run|/boot|/bin|/sbin|/lib|/tmp) echo "$1: too wide. Give the folder that holds the apps (e.g. /var/www)"; return 0 ;; esac
   return 1
 }
+# curl … | sudo sh, with sudo-rs (the sudo of Ubuntu from 25.10 on): it leaves us in the background of the terminal, where reading
+# it fails (25.10) or stops us for good (26.04). Only then ($1 = 0): our process group to the front, and the one before printed;
+# $1 = that one: put back. The classic sudo brings us to the front by itself at the first read, and must be left to it.
+tty_front() {
+  python3 -c '
+import os, signal, subprocess, sys
+fd = os.open("/dev/tty", os.O_RDWR); old = os.tcgetpgrp(fd); new = int(sys.argv[1])
+if not new:
+    new = os.getpgrp(); lead = os.readlink("/proc/%d/exe" % os.getsid(0))
+    if old == new or not os.path.basename(lead).startswith("sudo"): sys.exit()
+    if b"sudo-rs" not in subprocess.run([lead, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout: sys.exit()
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+if old != new: os.tcsetpgrp(fd, new); print(old)' "$1" 2>/dev/null || true
+}
 # setup, in a terminal: the folders it may scan, APPS_IN as proposed; a path adds one, -path takes one off, Enter goes on.
 # Asked on the terminal itself: with curl … | sh, the input is the script.
 ask_folders() {
-  local a d x keep why
+  local a d x keep why front
   title "The folders it may scan (read-only)"
+  front=$(tty_front 0)
   while :; do
     echo "    Now: ${B}${APPS_IN[*]:-none}${R}"
     [ -n "${a:-}" ] || hint "Add one: type its path, e.g. /root/linexa   Take one off: -/home   Go on: Enter"
@@ -182,6 +197,7 @@ ask_folders() {
     elif why=$(folder_problem "$( [ "${a#/}" = "$a" ] && echo "$a" || echo "$d")"); then warn "$why"
     else APPS_IN+=("$d"); ok "$d: added"; fi
   done
+  [ -z "$front" ] || tty_front "$front" >/dev/null
 }
 write_folders() {
   local list=() d why
@@ -246,7 +262,8 @@ banner() {
   ver=$( { [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true); ver="${ver:-${APP_VERSION:-}}"
   if [ "$(tput colors 2>/dev/null || echo 8)" -ge 256 ]; then G=$'\e[1;38;5;46m'; D=$'\e[38;5;245m'; else G=$'\e[1;32m'; D=$'\e[2m'; fi
   if [ "$(tput cols 2>/dev/null || echo 80)" -lt 60 ]; then
-    printf '\n  %sNightWatch%s  %sby SentriXa%s%s\n\n' "$G" "$R" "$D" "${ver:+ · $ver}" "$R"; return 0
+    [ -z "$ver" ] || ver="Version $ver"
+    printf '\n  %sNightWatch%s  %sby SentriXa%s\n' "$G" "$R" "$D" "$R"; [ -z "$ver" ] || printf '  %s\n' "$ver"; echo ""; return 0
   fi
   mapfile -t night <<'ART'
  _   _ _       _     _
@@ -265,7 +282,10 @@ __        __    _       _
 ART
   echo ""
   for i in "${!night[@]}"; do printf '  %s%-26s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "$R"; done
-  printf '  %sby SentriXa%s  ·  keeps watch over your server'"'"'s software%s\n\n' "$D" "${ver:+  ·  $ver}" "$R"
+  printf '  %sby SentriXa  ·  keeps watch over your server'"'"'s software%s\n' "$D" "$R"
+  # on its own line; not known yet at setup, which says it right after
+  [ -z "$ver" ] || printf '\n  %sNightWatch %s%s\n' "$B" "$ver" "$R"
+  echo ""
 }
 
 cmd_of() {   # the command of the NightWatch in folder $1 (its link in /usr/local/bin), or that folder's nightwatch file
