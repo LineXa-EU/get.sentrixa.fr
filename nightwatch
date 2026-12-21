@@ -9,7 +9,9 @@
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
 #   nightwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
 #                                 DNS, HTTPS and the web server in front stay yours: it forwards the address to 127.0.0.1:PORT
-#   nightwatch folders /var/www [/srv/more]   the folders where the apps are (shared read-only with NightWatch); restarts it
+#   nightwatch folders                        the folders it reads (the apps', shared read-only with NightWatch)
+#   nightwatch folders add DIR… | remove DIR… add some, or take some off the list (nothing on the disk changes); restarts it
+#   nightwatch folders DIR…                   exactly these instead
 #   nightwatch start | stop | logs
 #   nightwatch down [WHICH]       take one NightWatch of this server down (asks which, prod or dev…); its data stays
 #   nightwatch remove [WHICH]     remove one for good (asks which, then its name to confirm): containers, database, folder,
@@ -143,6 +145,32 @@ write_folders() {
 }
 
 # healthy within 3 minutes (the container's own health check: /healthz)
+# folders add DIR… / remove DIR… (or -a / -rm): the list of now (APPS) with these added or taken off -> NEW_FOLDERS; CHANGED=yes if it differs
+change_folders() {
+  local mode="" a d x real hit now=() keep=(); CHANGED=""
+  IFS=, read -r -a now <<< "$(get APPS)"
+  for a in "$@"; do
+    case "$a" in add|-a|--add) mode=add; continue ;; remove|rm|-rm|--rm|--remove) mode=rm; continue ;; -*) die "unknown option: $a ($CMD folders add DIR, or remove DIR)" ;; esac
+    case "$a" in /*) ;; *) die "$a: give the whole path, from / (e.g. /var/www)" ;; esac
+    [ -n "$mode" ] || die "either add / remove, or the whole list: $CMD folders add $a"
+    d="${a%/}"; real="$(readlink -f "$a" 2>/dev/null || echo "$d")"; hit=""; keep=()
+    for x in "${now[@]}"; do if [ "$x" = "$real" ] || [ "$x" = "$d" ]; then hit=yes; else keep+=("$x"); fi; done
+    if [ "$mode" = add ]; then
+      if [ -n "$hit" ]; then ok "$real: read already"; else now+=("$real"); CHANGED=yes; fi
+    else
+      [ -n "$hit" ] || die "$a is not in the list: ${now[*]:-none}"
+      now=("${keep[@]}"); CHANGED=yes
+    fi
+  done
+  case "${!#}" in /*) ;; *) die "which folder? $CMD folders ${!#} /var/www" ;; esac
+  [ ${#now[@]} -gt 0 ] || die "that would leave no folder: add another first ($CMD folders add DIR)"
+  NEW_FOLDERS=()
+  for x in "${now[@]}"; do   # one read until now, since deleted from the disk: off the list, or it would block every change
+    if [ ! -d "$x" ] && [[ ",$(get APPS)," == *",$x,"* ]]; then warn "$x is not on this server any more: taken off the list"; CHANGED=yes
+    else NEW_FOLDERS+=("$x"); fi
+  done
+}
+
 # every NightWatch on this server (prod, dev, …): the folders its containers were started from (docker knows them, running or
 # not) and those the commands in /usr/local/bin point to (installed, maybe never started)
 # the banner of install, status and help: only in a terminal (not in logs, pipes or cron mail). The name, big, in green; in a
@@ -339,7 +367,9 @@ show_help() {
   row "restore FILE"      "put a backup back (the current data is replaced)"
   sec "Settings"
   row "address DOMAIN"    "the address you open it at; none: this machine only"
-  row "folders DIR..."    "the folders with your apps, shared read-only"
+  row "folders"           "the folders with your apps it reads, read-only"
+  row "folders add DIR"   "add one (or -a)"
+  row "folders remove DIR" "take one off the list (or -rm); your files stay"
   row "setup [OPTIONS]"   "what the install runs: --apps --port --login --address --channel dev"
   sec "Several on one server (prod, dev)"
   row "down [WHICH]"      "take one down; its data stays"
@@ -451,7 +481,17 @@ EOF
     title "Its address"
     set_address "$1"
     if [ -n "$(cid nightwatch)" ]; then step "restarted" restart_app; fi ;;
-  folders) need_env; shift; title "The folders it reads"; write_folders "$@"
+  folders) need_env; shift; title "The folders it reads"
+    if [ $# -eq 0 ]; then
+      IFS=, read -r -a list <<< "$(get APPS)"
+      for d in "${list[@]}"; do if [ -d "$d" ]; then ok "$d"; else warn "$d (not on this server any more)"; fi; done
+      [ ${#list[@]} -gt 0 ] || warn "none: only the system is scanned"
+      hint "Add one: sudo $CMD folders add DIR"; hint "Take one off the list: sudo $CMD folders remove DIR"; exit 0
+    fi
+    case "$1 $*" in
+      add\ *|remove\ *|rm\ *|*" -"*) change_folders "$@"; [ -n "$CHANGED" ] || { hint "nothing changed"; exit 0; }; write_folders "${NEW_FOLDERS[@]}" ;;
+      *) write_folders "$@" ;;
+    esac
     if [ -n "$(cid nightwatch)" ]; then step "restarted: it scans them now (Scan now in the dashboard)" restart_app; fi ;;
   stop) need_env; title "Stopping NightWatch ($NAME)"; step "stopped (the data stays)" dc stop || die "could not stop it" ;;
   password)

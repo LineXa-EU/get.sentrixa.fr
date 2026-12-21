@@ -86,7 +86,15 @@ package records (`/var/lib/dpkg`, `/var/lib/apt/lists`), `/etc/os-release`, `/et
 rest of the disk. Programs installed without a package (nvm, by hand, snap) are not seen. It scans every folder shared.
 
 Folders are not chosen in the dashboard. At install: those of `/var/www`, `/srv`, `/opt` and `/home` that exist. To change
-them, on the server: `sudo nightwatch folders /var/www /srv/other` (it restarts NightWatch).
+them, on the server (it restarts NightWatch; your files are never touched):
+
+```bash
+sudo nightwatch folders                     # the list
+sudo nightwatch folders add /srv/other      # add one (or -a)
+sudo nightwatch folders remove /home        # take one off the list (or -rm)
+```
+
+`sudo nightwatch folders /var/www /srv/other` replaces the whole list.
 
 ## New versions
 
