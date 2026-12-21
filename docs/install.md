@@ -125,93 +125,37 @@ the files as they are.
 
 ## Try it on your own machine first
 
-Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent
-anywhere: `scripts/release.sh try` signs what is committed with a test key (kept on this machine, in ~/.sentrixa/try: not the real key), puts the dashboard image in a registry on
-this machine, and serves the files at `http://127.0.0.1:8099` in place of get.sentrixa.fr. Needs Docker, git, node, python3
-and curl. Run everything as root (or with sudo), in this repo:
+On this machine only (WSL Ubuntu, or any Linux with Docker, git, node, python3, curl), nothing sent anywhere. The script finds
+the app's newest version on ghcr.io by itself, as a real install does; only the files and their (test) signature are local.
 
-```bash
-cd /root/linexa/SentriXa-nightwatch-get
-```
+1. Prepare: what is committed here, signed with a test key, served at `http://127.0.0.1:8099` in place of get.sentrixa.fr:
 
-**To see a new dashboard**, once a test install is there: one line, no release. It builds the dashboard's image from its
-folder as it is now and restarts the test install on it; data, login and password stay. Run it after each change, then
-reload the page (Ctrl+F5):
+   ```bash
+   cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try
+   ```
 
-```bash
-cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try dashboard
-```
+2. Install it as an owner would; it ends with the address, the login and the password:
 
-A change here (the command, install.sh, the compose file), or to test an update: a local release, then the update, no
-reinstall either (also after a `try stop`: the test key and the version count are kept on this machine):
+   ```bash
+   curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh
+   ```
 
-```bash
-scripts/release.sh try next && sudo nightwatch-local update
-```
+3. Use it: open the address, sign in, scan; `sudo nightwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
+   `help`.
 
-"Not signed by our release key" at that update: the test install is from before the kept test key (an older local try).
-Once, remove it and install again: `sudo nightwatch-local remove`, then steps 1 and the next one. After that, the line above.
+4. An update: change something, commit, then:
 
-**Starting fresh** (an old local try or test install from before, another dashboard): remove both, then start again
-from step 1.
+   ```bash
+   scripts/release.sh try && sudo nightwatch-test update
+   ```
 
-```bash
-sudo nightwatch-local remove                   # the old test install, if any: asks y/N
-cd /root/linexa/SentriXa-nightwatch-get
-scripts/release.sh try stop                    # the old local release, if any
-```
+5. The end (the first asks y/N):
 
-**1. A local release**, served in the background. The dashboard in it is built from its folder, `/root/linexa/SentriXaBackend`,
-as it is now (uncommitted changes included); it shows that commit in its version (e.g. `0.4.2-55d3bee`):
+   ```bash
+   sudo nightwatch-test remove
+   ```
+   ```bash
+   scripts/release.sh try stop
+   ```
 
-```bash
-scripts/release.sh try
-```
-
-Another folder: `--app DIR`; a given image instead: `--image IMAGE`. "Already prepared and served"? A local try is running:
-`scripts/release.sh try stop` first, or go on with it (step 5).
-
-**2. Install it, as an owner would**: the one command, into its own folder, so its command is `nightwatch-local`:
-
-```bash
-curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
-```
-
-"Installed here already"? A test install is there: update it (step 5), or remove it to start over
-(`sudo nightwatch-local remove`).
-
-**3. Sign in.** Open the address in the box it shows, with its login (`admin`) and password: the dashboard opens its setup
-(the alerts, then the first scan).
-
-**4. The commands:**
-
-```bash
-sudo nightwatch-local status       # every install on this machine, as a table
-sudo nightwatch-local password     # a new password: the old one stops working
-sudo nightwatch-local stop
-sudo nightwatch-local start
-sudo nightwatch-local help
-```
-
-**5. An update, or a new dashboard.** After a change to the dashboard (in its folder) or here (committed), one more local release, with the dashboard
-built again, then update to it (no reinstall, also after a `try stop`):
-
-```bash
-scripts/release.sh try next
-sudo nightwatch-local update
-```
-
-Only the dashboard changed, and no update to test: no release needed, it is built and run on the test install directly:
-
-```bash
-scripts/release.sh try dashboard
-```
-
-**6. The end:**
-
-```bash
-sudo nightwatch-local remove       # asks y/N; keeps a backup in /var/backups/nightwatch
-scripts/release.sh try stop        # the local server, the registry and its images
-```
-
-Your real release key is not used, and nothing is pushed.
+The test key and its count stay in `~/.sentrixa/try`, so a test install takes the next try. The real key is not used.
