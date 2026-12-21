@@ -52,7 +52,7 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
    scripts/release.sh try && sudo nightwatch-test update
    ```
 
-5. The end (the first asks y/N):
+5. The end (the first asks y/n):
 
    ```bash
    sudo nightwatch-test remove

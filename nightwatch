@@ -594,7 +594,7 @@ EOF
     TN=$(basename "$T" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'); TC=$(cmd_of "$T")
     if [ "$ACT" = down ]; then
       if [ -z "${2:-}" ]; then
-        printf "  Take %s down (%s)? Its data stays. [y/N] " "$TC" "$T" > /dev/tty; read -r yes < /dev/tty
+        printf "  Take %s down (%s)? Its data stays. [y/n] " "$TC" "$T" > /dev/tty; read -r yes < /dev/tty
         case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
       fi
       title "Taking $TC down"
@@ -605,7 +605,7 @@ EOF
     [ -r /dev/tty ] || die "remove asks you to confirm: run it in a terminal"
     box "$RED" "${B}${RED}Remove $TC for good${R}" "" "  its containers, its database (every scan, user and setting)," \
         "  its folder $T and its command." "" "${DIM}A backup is kept first, in /var/backups/nightwatch.${R}"
-    printf "  Remove %s for good? [y/N] " "$TC" > /dev/tty; read -r yes < /dev/tty
+    printf "  Remove %s for good? [y/n] " "$TC" > /dev/tty; read -r yes < /dev/tty
     case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
     title "Removing $TC"
     # a backup first, kept outside the folder that goes
@@ -613,7 +613,7 @@ EOF
     if F=$(cd "$T" && ./nightwatch backup >/dev/null 2>&1 && ls -1t backups/nightwatch-*.sql.gz | head -1) && [ -f "$T/$F" ]; then
       mv "$T/$F" "$KEEP/$TN-$(basename "$F")"; ok "backup kept: $KEEP/$TN-$(basename "$F")"
     else
-      printf "  No backup could be made (is it running? the database must be). Remove it anyway? [y/N] " > /dev/tty; read -r yes < /dev/tty
+      printf "  No backup could be made (is it running? the database must be). Remove it anyway? [y/n] " > /dev/tty; read -r yes < /dev/tty
       case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
     fi
     step "containers and database removed" sh -c 'cd "$1" && docker compose -p "$2" down -v --remove-orphans' _ "$T" "$TN" \
