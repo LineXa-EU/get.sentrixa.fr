@@ -25,7 +25,9 @@ free() { [ ! -e "/usr/local/bin/$1" ] && [ ! -L "/usr/local/bin/$1" ] || [ "$(re
 # taken by another program or another NightWatch: the folder's name after nightwatch- (/var/www/watch -> nightwatch-watch)
 free "$NAME" || { NAME="nightwatch-${BASE#nightwatch-}"; free "$NAME" || NAME=""; }
 CMD="${NAME:-$DIR/nightwatch}"
-[ -f .env ] && { echo "  NightWatch is installed here already ($DIR): $CMD status, $CMD start, $CMD update"; exit 0; }
+[ -f .env ] && { echo "  NightWatch is installed here already ($DIR): nothing changed."
+  echo "    Its newest version, data kept:  sudo $CMD update"
+  echo "    Start over (a backup is kept):  sudo $CMD remove, then this command again"; exit 0; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 for f in docker-compose.yml nightwatch VERSION SHA256SUMS; do curl -fsSL "$GET/$f" -o "$TMP/$f" || die "could not download $GET/$f"; done
 (cd "$TMP" && grep -E ' (docker-compose.yml|nightwatch|VERSION)$' SHA256SUMS | sha256sum -c --quiet -) || die "the files do not match their checksums: nothing installed"
