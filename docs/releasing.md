@@ -27,8 +27,68 @@ cd /root/linexa/SentriXa-nightwatch-get
 git commit …                                             # your edits to install.sh, nightwatch, docker-compose.yml
 ```
 
-**1. Local (WSL).** A release of what is committed, signed with a throwaway key, served on this machine, installed
-as an owner would: [install.md, "Try it on your own machine first"](install.md#try-it-on-your-own-machine-first).
+**1. Local (WSL).** A release of what is committed, signed with a throwaway key, served on this machine only, installed as
+an owner would. The same steps are in install.md, "Try it on your own machine first".
+
+Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent
+anywhere: `scripts/release.sh try` releases what is committed with a throwaway key, puts the dashboard image in a registry on
+this machine, and serves the files at `http://127.0.0.1:8099` in place of get.sentrixa.fr. Needs Docker, git, node, python3
+and curl. Run everything as root (or with sudo), in this repo:
+
+```bash
+cd /root/linexa/SentriXa-nightwatch-get
+```
+
+**1. A local release**, served in the background. The dashboard in it is built from its folder, `/root/linexa/SentriXaBackend`,
+as it is now (uncommitted changes included); it shows that commit in its version (e.g. `0.4.2-55d3bee`):
+
+```bash
+scripts/release.sh try
+```
+
+Another folder: `--app DIR`; a given image instead: `--image IMAGE`. "Already prepared and served"? A local try is running:
+`scripts/release.sh try stop` first, or go on with it (step 5).
+
+**2. Install it, as an owner would**: the one command, into its own folder, so its command is `nightwatch-local`:
+
+```bash
+curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
+```
+
+"Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
+
+**3. Sign in.** Open the address in the box it shows, with its login (`admin`) and one-time password: the dashboard asks only
+for a password of your own, then the folders and the alerts.
+
+**4. The commands:**
+
+```bash
+sudo nightwatch-local status       # every install on this machine, as a table
+sudo nightwatch-local password     # a new one-time password: the old one stops working
+sudo nightwatch-local stop
+sudo nightwatch-local start
+sudo nightwatch-local help
+```
+
+**5. An update, or a new dashboard.** After a change to the dashboard (in its folder) or here (committed), one more local release, with the dashboard
+built again, then update to it:
+
+```bash
+scripts/release.sh try next
+sudo nightwatch-local update
+```
+
+**6. The end:**
+
+```bash
+sudo nightwatch-local remove       # asks its name; keeps a backup in /var/backups/nightwatch
+scripts/release.sh try stop        # the local server, the registry and its images
+```
+
+Your real release key is not used, and nothing is pushed.
+
+A local try that is already running, started with another dashboard: `scripts/release.sh try next --app
+/root/linexa/SentriXaBackend` switches it to the dashboard built from its folder (`--image IMAGE`: to a given image).
 
 **2. Dev.** The dev install runs the dashboard's dev builds (`sudo nightwatch-dev update`). A change to the command reaches it with
 the next release (its update takes the command and compose file of the newest signed release). Where dev could get release
