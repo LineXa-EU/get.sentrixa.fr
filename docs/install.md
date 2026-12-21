@@ -119,6 +119,15 @@ and curl. Run everything as root (or with sudo), in this repo:
 cd /root/linexa/SentriXa-nightwatch-get
 ```
 
+**Starting fresh** (an old local try or test install from before, another dashboard): remove both, then start again
+from step 1.
+
+```bash
+sudo nightwatch-local remove                   # the old test install, if any: asks you to type nightwatch-local
+cd /root/linexa/SentriXa-nightwatch-get
+scripts/release.sh try stop                    # the old local release, if any
+```
+
 **1. A local release**, served in the background. The dashboard in it is built from its folder, `/root/linexa/SentriXaBackend`,
 as it is now (uncommitted changes included); it shows that commit in its version (e.g. `0.4.2-55d3bee`):
 
