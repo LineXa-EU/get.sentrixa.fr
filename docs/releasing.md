@@ -12,7 +12,7 @@ The image must have the one-time login the command uses (`/app/server/src/accoun
 
 ## Once: the signing key
 
-`node scripts/release-key.js`: the private key in `~/.sentrixa/release.key` (600; back it up, never share it, never put it in
+`scripts/release.sh key`: the private key in `~/.sentrixa/release.key` (600; back it up, never share it, never put it in
 a repo), the public key in `release-key.pem` (committed). Who trusts it: every install, through the key `release.sh` writes
 into each released `nightwatch` (it checks `releases.json` on the server itself, with OpenSSL), and get.sentrixa.fr's server
 (linexa-infra `products/sentrixa-get.yml`, `site.pull.key`). The app holds no key.
@@ -24,42 +24,42 @@ a new key must be signed with the old one (and linexa-infra changed at the same 
 
 ```bash
 cd /root/linexa/SentriXa-nightwatch-get
-git commit …                                             # changes to src/: the release is what is committed
+git commit …                                             # your edits to install.sh, nightwatch, docker-compose.yml
 ```
 
 **1. Local (WSL).** A release of what is committed, signed with a throwaway key, served on this machine:
 
 ```bash
-scripts/try-local.sh --image IMAGE      # IMAGE: the app to try, e.g. one built here: docker build -t nightwatch-local:app /root/linexa/SentriXaBackend
+scripts/release.sh try --image IMAGE    # IMAGE: the app to try, e.g. one built here: docker build -t nightwatch-local:app /root/linexa/SentriXaBackend
 curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh     # the one command, as an owner
 sudo nightwatch-local status; sudo nightwatch-local password; sudo nightwatch-local down; sudo nightwatch-local start
-scripts/try-local.sh next && sudo nightwatch-local update                                     # an update
-sudo nightwatch-local remove && scripts/try-local.sh stop                                     # the end
+scripts/release.sh try next && sudo nightwatch-local update                                  # an update
+sudo nightwatch-local remove && scripts/release.sh try stop                                  # the end
 ```
 
-**2. Dev.** The dev install runs the dashboard's dev builds (`sudo nightwatch-dev update`). A change to `src/` reaches it with
+**2. Dev.** The dev install runs the dashboard's dev builds (`sudo nightwatch-dev update`). A change to the command reaches it with
 the next release (its update takes the command and compose file of the newest signed release). Where dev could get release
 candidates before prod: not decided yet.
 
 **3. Prod.**
 
 ```bash
-scripts/release.sh 0.4.2 --notes "What changed" [--notes "…"] [--security]
-scripts/publish.sh                                       # checks, then pushes main (needs your OK: the repo is public)
+scripts/release.sh new 0.4.2 --notes "What changed" [--notes "…"] [--security]
+scripts/release.sh publish                               # checks, then pushes main (needs your OK: the repo is public)
 curl -fsS https://get.sentrixa.fr/VERSION                # within 5 minutes: the new version
 ```
 
-`release.sh X.Y.Z` stops at the first check that fails, and changes nothing then: a clean tree, a version newer than
+`release.sh new X.Y.Z` stops at the first check that fails, and changes nothing then: a clean tree, a version newer than
 `VERSION`, no tag `vX.Y.Z`, the signing key, the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z` with the one-time login in it.
-Then it copies `src/*` to the root (the image and get address filled in, `release-key.pem` written into `nightwatch`), writes
+Then it writes `release-key.pem` into `nightwatch` (and another image or get address, if set), writes
 `VERSION` and `SHA256SUMS`, signs `releases.json` (this version and its notes, the versions before it, each file's sha256),
 commits "Release X.Y.Z" (your name, `noreply@sentrixa.fr`) and tags `vX.Y.Z`, locally.
 
-`publish.sh` makes the server's checks on what is committed, and pushes nothing if one fails: signed by `release-key.pem`,
+`release.sh publish` makes the server's checks on what is committed, and pushes nothing if one fails: signed by `release-key.pem`,
 every file as signed, the released `nightwatch` carrying that key, the real image and get address, not older than
 `origin/main`, every new commit by `noreply@sentrixa.fr`. Then it pushes `main` (the tags stay local).
 
-`NIGHTWATCH_REGISTRY` and `NIGHTWATCH_GET_URL` replace the image and the get address (try-local.sh uses them),
+`NIGHTWATCH_REGISTRY` and `NIGHTWATCH_GET_URL` replace the image and the get address (`try` uses them),
 `SENTRIXA_KEY` the private key.
 
 ## How get.sentrixa.fr gets a release
@@ -68,7 +68,7 @@ This repo is the clone of the public GitHub repo `LineXa-EU/get.sentrixa.fr`. ge
 minutes (linexa-infra: `site.pull`, the timer `linexa-pull-get.sentrixa.fr`, the script `roles/site_pull/files/linexa-signed-pull`)
 and publishes it only if `releases.json` is signed by the key pinned on the server, every file it lists matches, and it is
 not older than the live release. It publishes only the files `releases.json` lists, into `/var/www/get.sentrixa.fr`;
-`src/`, `scripts/` and `docs/` are never served. A new file name must be added to `site.files` in linexa-infra first.
+`scripts/`, `docs/` and the README are never served. Edits committed or pushed after a release are not served either: they don't match the signed `releases.json`, so the server keeps the last release until the next one. A new file name must be added to `site.files` in linexa-infra first.
 
 On the server: `journalctl -u linexa-pull-get.sentrixa.fr` ("published 0.4.2 (was 0.4.1)", or "refused, nothing published: …").
 

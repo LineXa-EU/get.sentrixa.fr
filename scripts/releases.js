@@ -1,8 +1,8 @@
 'use strict';
-// NightWatch's signed releases.json: write it, check it, compare versions. Used by scripts/release.sh and scripts/publish.sh.
+// NightWatch's signed releases.json: write it, check it, compare versions; the signing key. Used by scripts/release.sh.
 //   releases.json = { payload: "<JSON text>", signature: "<base64 Ed25519 of payload>" }
 //   payload       = { product, image, latest, published, files: { name: sha256 }, versions: [{ version, date, security, notes: [] }] }
-// The format must not change: installs check it with the key their nightwatch command carries (src/nightwatch, read_release),
+// The format must not change: installs check it with the key their nightwatch command carries (nightwatch, read_release),
 // commands up to 0.4.1 through the app (SentriXaBackend server/src/releases.js until 7d9283e, which this is ported from), and
 // get.sentrixa.fr's server (linexa-infra, linexa-signed-pull) checks it before it publishes anything.
 //
@@ -16,6 +16,7 @@
 //   node scripts/releases.js embed-key FILE [--key PEM]   writes PEM (default release-key.pem) into the nightwatch command FILE,
 //        between its "# release-key begin" and "# release-key end" lines: the key it checks releases.json with
 //   node scripts/releases.js embedded-key FILE           prints the key FILE trusts
+//   node scripts/releases.js keygen      the signing key, once (scripts/release.sh key)
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -68,7 +69,7 @@ function opts(argv) {
 function cmdSign(o) {
   if (!o.dir || !VERSION.test(o.version || '') || !o.image) throw new Error('usage: sign --dir DIR --version X.Y.Z --image REPO [--notes …] [--security]');
   const keyFile = process.env.SENTRIXA_KEY || path.join(os.homedir(), '.sentrixa', 'release.key');
-  if (!fs.existsSync(keyFile)) throw new Error(`no signing key at ${keyFile}: node scripts/release-key.js (once)`);
+  if (!fs.existsSync(keyFile)) throw new Error(`no signing key at ${keyFile}: scripts/release.sh key (once)`);
   const key = fs.readFileSync(keyFile, 'utf8');
   const pub = crypto.createPublicKey(key).export({ type: 'spki', format: 'pem' });
   if (pub.trim() !== fs.readFileSync(PUBLIC_KEY, 'utf8').trim()) throw new Error(`${keyFile} does not match release-key.pem`);
@@ -127,8 +128,25 @@ function embedKey(file, keyFile = PUBLIC_KEY) {
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(KEY_BLOCK, (m, a, k, b) => `${a}RELEASE_KEY='${key}'${b}`));
 }
 
+// the signing key, once: the private key in ~/.sentrixa/release.key (600; SENTRIXA_KEY_DIR elsewhere), never in a repo; back it
+// up: losing it means installs can no longer trust new releases. The public key in release-key.pem (committed). Never replaces
+// a private key. A new key must be trusted where the old one was, or every release signed with it is refused: installs trust
+// the key their nightwatch carries (the first release with a new key must be signed with the old one: not supported yet), and
+// linexa-infra site.pull.key on get.sentrixa.fr's server.
+function keygen() {
+  const dir = process.env.SENTRIXA_KEY_DIR || path.join(os.homedir(), '.sentrixa');
+  const priv = path.join(dir, 'release.key');
+  if (fs.existsSync(priv)) throw new Error(`${priv} exists already: not replaced`);
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(priv, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  fs.writeFileSync(PUBLIC_KEY, publicKey.export({ type: 'spki', format: 'pem' }));
+  console.log(`private key: ${priv} (keep it safe, never share it)\npublic key:  ${PUBLIC_KEY} (commit it)`);
+}
+
 function main(argv) {
   const [cmd, ...rest] = argv;
+  if (cmd === 'keygen') return keygen();
   if (cmd === 'sign') return cmdSign(opts(rest));
   if (cmd === 'verify') return cmdVerify(opts(rest));
   if (cmd === 'embed-key') { const o = opts(rest); return embedKey((o._ || [])[0], o.key); }
@@ -138,7 +156,7 @@ function main(argv) {
     if (!VERSION.test(a || '') || !VERSION.test(b || '')) throw new Error('usage: cmp X.Y.Z X.Y.Z');
     return console.log(Math.sign(cmp(a, b)));
   }
-  throw new Error('usage: node scripts/releases.js sign … | verify [--dir DIR] [--key PEM] | cmp A B | embed-key FILE | embedded-key FILE');
+  throw new Error('usage: node scripts/releases.js sign … | verify [--dir DIR] [--key PEM] | cmp A B | embed-key FILE | embedded-key FILE | keygen');
 }
 
 module.exports = { cmp, sign, verify, embedKey, embeddedKey, FILES, PRODUCT, VERSION };
