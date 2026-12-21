@@ -31,7 +31,7 @@ git commit …                                             # your edits to insta
 an owner would. The same steps are in install.md, "Try it on your own machine first".
 
 Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent
-anywhere: `scripts/release.sh try` releases what is committed with a throwaway key, puts the dashboard image in a registry on
+anywhere: `scripts/release.sh try` releases what is committed with a test key (kept on this machine, in ~/.sentrixa/try: not the real key), puts the dashboard image in a registry on
 this machine, and serves the files at `http://127.0.0.1:8099` in place of get.sentrixa.fr. Needs Docker, git, node, python3
 and curl. Run everything as root (or with sudo), in this repo:
 
