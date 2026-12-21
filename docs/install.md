@@ -70,7 +70,7 @@ curl -fsSL https://get.sentrixa.fr/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwa
 ```
 
 `sudo nightwatch-dev update` takes the newest dev build, and `nightwatch` and `docker-compose.yml` from the newest signed
-release (never files of a dev build, which is not signed).
+files (never files of a dev build, which is not signed).
 
 ## Alerts
 
@@ -99,10 +99,15 @@ sudo nightwatch folders remove /home        # take one off the list (or -rm)
 ## New versions
 
 Once a day NightWatch reads the version tags of its image on ghcr.io (anonymously; it sends nothing): a newer one shows a
-banner and sends one e-mail to the alert addresses. To update, `sudo nightwatch update`: it reads `https://get.sentrixa.fr/releases.json`
-and checks it on this server (signed by our release key, which the command carries; not older than the version running),
-refreshes `docker-compose.yml` and `nightwatch` (each checked against the signed release), saves the database, and starts the
-new version. If it doesn't start, it goes back by itself to the previous version and data.
+banner and sends one e-mail to the alert addresses. Nothing installs by itself: `sudo nightwatch update` does. It takes
+
+- the app: the newest version of its image on ghcr.io (never an older one than runs now);
+- `nightwatch` and `docker-compose.yml`, when newer ones are published: from get.sentrixa.fr, signed by our release key
+  (which the command carries), each file checked on this server.
+
+It saves the database, then starts the new version. If it doesn't start, it goes back by itself to the previous version and
+data. Only the command changed: nothing restarts. `sudo nightwatch update 1.2.0` takes that version of the app, and leaves
+the files as they are.
 
 ## Every day
 
@@ -121,7 +126,7 @@ new version. If it doesn't start, it goes back by itself to the previous version
 ## Try it on your own machine first
 
 Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent
-anywhere: `scripts/release.sh try` releases what is committed with a test key (kept on this machine, in ~/.sentrixa/try: not the real key), puts the dashboard image in a registry on
+anywhere: `scripts/release.sh try` signs what is committed with a test key (kept on this machine, in ~/.sentrixa/try: not the real key), puts the dashboard image in a registry on
 this machine, and serves the files at `http://127.0.0.1:8099` in place of get.sentrixa.fr. Needs Docker, git, node, python3
 and curl. Run everything as root (or with sudo), in this repo:
 

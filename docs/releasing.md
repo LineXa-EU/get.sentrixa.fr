@@ -1,33 +1,36 @@
 # Releasing NightWatch (us)
 
-A release is two projects, one right after the other:
-1. **The image**: the dashboard project, `/root/linexa/SentriXaBackend`, builds and pushes `ghcr.io/linexa-eu/nightwatch:X.Y.Z`.
-   That tag is the announcement: once a day every install reads its image's X.Y.Z tags (a banner, one e-mail).
-2. **What installs download**, from this repo: `install.sh`, `nightwatch`, `docker-compose.yml`, `VERSION`, `SHA256SUMS` and
-   `releases.json` (signed), through get.sentrixa.fr. Until it is published, `nightwatch update` says the installed version is
-   the newest: publish it right after the image.
+Two projects, two releases, each on its own, with its own number:
 
-The image must have the password command the `nightwatch` command uses (`/app/server/src/account.js`, SentriXaBackend c5bd1c0 on):
-`release.sh` refuses one without it.
+| What changed | Where | How |
+|---|---|---|
+| The app (dashboard, scans) | `/root/linexa/SentriXaBackend` | its image, `ghcr.io/linexa-eu/nightwatch:X.Y.Z`: nothing to do here |
+| `install.sh`, `nightwatch`, `docker-compose.yml` | this repo | commit, then `scripts/release.sh publish`: nothing to do there |
+
+An install and `nightwatch update` take the app's newest version from ghcr.io, and this command with its compose file from
+get.sentrixa.fr. `VERSION` here is the number of these files, not the app's: `publish` counts it up by itself.
+
+Why not a plain `git push`: these files run as root on clients' servers, so get.sentrixa.fr and every install take only what
+our key signed. `publish` is that push, with the signature. After a plain push the site keeps the files it had.
 
 ## Once: the signing key
 
 `scripts/release.sh key`: the private key in `~/.sentrixa/release.key` (600; back it up, never share it, never put it in
 a repo), the public key in `release-key.pem` (committed). Who trusts it: every install, through the key `release.sh` writes
-into each released `nightwatch` (it checks `releases.json` on the server itself, with OpenSSL), and get.sentrixa.fr's server
+into each signed `nightwatch` (it checks `releases.json` on the server itself, with OpenSSL), and get.sentrixa.fr's server
 (linexa-infra `products/sentrixa-get.yml`, `site.pull.key`). The app holds no key.
 
 A new key is not supported by the scripts yet: installs trust the key of the command they run, so the first release carrying
 a new key must be signed with the old one (and linexa-infra changed at the same time).
 
-## Each release: local, then dev, then prod
+## This repo: try it, then publish
 
 ```bash
 cd /root/linexa/SentriXa-nightwatch-get
 git commit …                                             # your edits to install.sh, nightwatch, docker-compose.yml
 ```
 
-**1. Local (WSL).** A release of what is committed, signed with a test key kept on this machine, served on this machine only, installed as
+**1. Local (WSL).** What is committed, signed with a test key kept on this machine, served on this machine only, installed as
 an owner would. The same steps are in install.md, "Try it on your own machine first".
 
 Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent
@@ -133,65 +136,27 @@ Your real release key is not used, and nothing is pushed.
 A local try that is already running, started with another dashboard: `scripts/release.sh try next --app
 /root/linexa/SentriXaBackend` switches it to the dashboard built from its folder (`--image IMAGE`: to a given image).
 
-**2. Dev.** The dev install runs the dashboard's dev builds (`sudo nightwatch-dev update`). A change to the command reaches it with
-the next release (its update takes the command and compose file of the newest signed release). Where dev could get release
-candidates before prod: not decided yet.
+**2. Publish.** One command, in place of `git push`:
 
-**3. Prod: the real release.** Not `try`: this one is signed with the real key (`~/.sentrixa/release.key`), in this repo,
-and goes out to every install. Steps, in this order, e.g. 0.4.2:
+```bash
+cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh publish
+```
 
-1. **The dashboard first.** The dashboard project (SentriXaBackend) publishes `ghcr.io/linexa-eu/nightwatch:0.4.2`, from a
-   commit that has what the command needs (the password command: c5bd1c0 on; the login without e-mail: 031f241 on; the shown password is the password: 0de5b2b on). That tag is
-   what tells every install a new version is out, so do steps 2 and 3 right after it: until then their update says there is
-   nothing newer. Check it is there:
+It pushes nothing if a check fails:
 
-   ```bash
-   docker manifest inspect ghcr.io/linexa-eu/nightwatch:0.4.2 >/dev/null && echo there
-   ```
+- everything is committed, on `main`, on top of `origin/main`, every new commit by `noreply@sentrixa.fr` (the repo is public);
+- the served files changed since they were signed: it signs them (the next number in `VERSION`, `SHA256SUMS`,
+  `releases.json`; a commit "Release X.Y.Z"). Only docs or scripts changed: nothing to sign, just pushed;
+- the app's newest version on ghcr.io works with them: it has the password command (`account.js`, SentriXaBackend c5bd1c0
+  on). **0.4.1 does not have it: the app's next version has to be out before the first publish.** Once only;
+- the server's own checks: signed by `release-key.pem`, every file as signed, not older than what is published.
 
-2. **Sign the release, locally** (nothing goes out). Your edits committed first; the notes are shown to clients:
+Within 5 minutes get.sentrixa.fr has it: `curl -fsS https://get.sentrixa.fr/VERSION`. Not after 10: on its server,
+`journalctl -u linexa-pull-get.sentrixa.fr` says why. Installs get it at their next `sudo nightwatch update` (the dev ones
+too). They are not told about it: the dashboard announces new versions of the app only.
 
-   ```bash
-   cd /root/linexa/SentriXa-nightwatch-get
-   scripts/release.sh new 0.4.2 --notes "What changed" [--notes "…"] [--security]
-   ```
-
-   Then look at it before it goes out: `git show --stat HEAD` (the commit "Release 0.4.2": `install.sh`, `nightwatch`,
-   `docker-compose.yml`, `VERSION`, `SHA256SUMS`, `releases.json`).
-
-3. **Publish**: the server's checks, then a push of `main` to the public GitHub repo (with every commit not pushed yet, all
-   by `noreply@sentrixa.fr`):
-
-   ```bash
-   scripts/release.sh publish
-   ```
-
-4. **Check it is live**, within 5 minutes:
-
-   ```bash
-   curl -fsS https://get.sentrixa.fr/VERSION                # 0.4.2
-   ```
-
-   Not there after 10 minutes: on get.sentrixa.fr's server, `journalctl -u linexa-pull-get.sentrixa.fr` says why.
-
-5. **The installs.** Within a day each one shows a banner and sends one e-mail; owners run `sudo nightwatch update`. An
-   install whose command is from 0.4.1 or before, and runs a dashboard from SentriXaBackend 7d9283e on (today: the dev install
-   on the VPS), cannot update its command by itself: once, the command in "Commands up to 0.4.1" below, then
-   `sudo nightwatch-dev update`.
-
-Something wrong before step 3: nothing is out. Undo step 2 with `git tag -d v0.4.2 && git reset --hard HEAD~1`, fix, commit,
-and run it again. After step 3 a release cannot be taken back: the next version fixes it (installs never go back to an older
-one by themselves).
-
-`release.sh new X.Y.Z` stops at the first check that fails, and changes nothing then: a clean tree, a version newer than
-`VERSION`, no tag `vX.Y.Z`, the signing key, the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z` with the password command in it (`account.js`).
-Then it writes `release-key.pem` into `nightwatch` (and another image or get address, if set), writes
-`VERSION` and `SHA256SUMS`, signs `releases.json` (this version and its notes, the versions before it, each file's sha256),
-commits "Release X.Y.Z" (your name, `noreply@sentrixa.fr`) and tags `vX.Y.Z`, locally.
-
-`release.sh publish` makes the server's checks on what is committed, and pushes nothing if one fails: signed by `release-key.pem`,
-every file as signed, the released `nightwatch` carrying that key, the real image and get address, not older than
-`origin/main`, every new commit by `noreply@sentrixa.fr`. Then it pushes `main` (the tags stay local).
+Published by mistake: fix it, commit, publish again (installs never go back to older files). Only signed, not pushed yet
+(`scripts/release.sh sign`, or a push that failed): run `publish` again, or undo it with `git reset --hard HEAD~1`.
 
 `NIGHTWATCH_REGISTRY` and `NIGHTWATCH_GET_URL` replace the image and the get address (`try` uses them),
 `SENTRIXA_KEY` the private key.
@@ -201,16 +166,17 @@ every file as signed, the released `nightwatch` carrying that key, the real imag
 This repo is the clone of the public GitHub repo `LineXa-EU/get.sentrixa.fr`. get.sentrixa.fr's server pulls it every 5
 minutes (linexa-infra: `site.pull`, the timer `linexa-pull-get.sentrixa.fr`, the script `roles/site_pull/files/linexa-signed-pull`)
 and publishes it only if `releases.json` is signed by the key pinned on the server, every file it lists matches, and it is
-not older than the live release. It publishes only the files `releases.json` lists, into `/var/www/get.sentrixa.fr`;
+not older than the live one (it compares `latest`, the app's newest version when it was signed; `release` is the number of
+these files). It publishes only the files `releases.json` lists, into `/var/www/get.sentrixa.fr`;
 `scripts/`, `docs/` and the README are never served. Edits committed or pushed after a release are not served either: they don't match the signed `releases.json`, so the server keeps the last release until the next one. A new file name must be added to `site.files` in linexa-infra first.
 
-On the server: `journalctl -u linexa-pull-get.sentrixa.fr` ("published 0.4.2 (was 0.4.1)", or "refused, nothing published: …").
+On the server: `journalctl -u linexa-pull-get.sentrixa.fr` ("published 0.4.2 (was 0.4.1)": the app's versions, or "refused, nothing published: …").
 
 ## Commands up to 0.4.1, on an image from SentriXaBackend 7d9283e on
 
 Those commands asked the app to check `releases.json`; newer images no longer can, so `nightwatch update` stops at "could not
-read the newest release". Today: the dev install. A prod install on the 0.4.1 image updates fine. On such an install, once a
-release after 0.4.1 is published, put the new command in place once, checked with our public key, in the install's folder:
+read the newest release". Today: the dev install. A prod install on the 0.4.1 image updates fine. On such an install, once
+newer files are published, put the new command in place once, checked with our public key, in the install's folder:
 
 ```bash
 W=$(mktemp -d); G=https://get.sentrixa.fr
