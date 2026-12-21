@@ -260,9 +260,9 @@ ART
     for ((c = 0; c < ${#num}; c++)); do k="${num:c:1}"; [ "$k" != . ] || k=10; big[i]+="${row[$k]}"; done
   done
   cols=$(tput cols 2>/dev/null || echo 80)
-  [ $((59 + ${#big[0]})) -le "$cols" ] || { num=""; big=(); }   # no room: in plain text, below
+  [ $((61 + ${#big[0]})) -le "$cols" ] || { num=""; big=(); }   # no room: in plain text, below
   echo ""
-  for i in "${!night[@]}"; do printf '  %s%-26s%-30s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "${big[$i]:-}" "$R"; done
+  for i in "${!night[@]}"; do printf '  %s%-26s%-32s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "${big[$i]:-}" "$R"; done
   printf '  %sby SentriXa  ·  keeps watch over your server'"'"'s software%s\n' "$D" "$R"
   # not drawn, or a dev build (its date and commit)
   [ -z "$ver" ] || [ "$ver" = "$num" ] || printf '\n  %sNightWatch %s%s\n' "$B" "$ver" "$R"
