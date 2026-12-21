@@ -391,7 +391,7 @@ EOF
     grep -q '^TZ=' .env || put TZ "$(host_tz)"   # installs from before the scan time: this server's time zone
     title "Starting NightWatch ($NAME$([ "$(get CHANNEL)" = dev ] && echo ", dev builds"))"
     step "containers up" dc up -d || die "could not start the containers: see above"
-    step "healthy (the first time, MySQL takes a minute)" wait_healthy \
+    step "healthy$([ "$(get FIRST_LOGIN)" = yes ] && echo " (the first time, MySQL takes a minute)")" wait_healthy \
       || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
     # setup --email: the app made the account from .env before it answered; the password leaves .env (the app keeps its hash)
     if [ -n "$(get ADMIN_PASSWORD)" ]; then
