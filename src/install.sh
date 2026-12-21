@@ -35,8 +35,7 @@ chmod 755 nightwatch
 if [ -n "$NAME" ]; then
   ln -sfn "$DIR/nightwatch" "/usr/local/bin/$NAME" 2>/dev/null || { echo "  ! could not make /usr/local/bin/$NAME (run as root): use $DIR/nightwatch"; CMD="$DIR/nightwatch"; }
 else echo "  ! no free command name (nightwatch, nightwatch-$BASE): use $DIR/nightwatch"; fi
-echo "  NightWatch $(cat VERSION) is in $DIR"
 # set up and started, without questions. Their input is not this script's: `curl … | sh` reads the script from stdin.
 case "$BASE" in *-dev) case " $* " in *" --channel "*) ;; *) set -- "$@" --channel dev ;; esac ;; esac
-./nightwatch setup "$@" < /dev/null || die "setup stopped (see above): fix it, remove $DIR/.env if it was written, then run this again"
+NIGHTWATCH_FROM_INSTALL=1 ./nightwatch setup "$@" < /dev/null || die "setup stopped (see above): fix it, remove $DIR/.env if it was written, then run this again"
 ./nightwatch start < /dev/null || die "it did not start (see above). Then: $CMD start"

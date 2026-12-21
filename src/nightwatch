@@ -23,11 +23,36 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-B=$'\e[1m'; GRN=$'\e[32m'; YEL=$'\e[33m'; RED=$'\e[31m'; DIM=$'\e[2m'; R=$'\e[0m'
-[ -t 1 ] || { B=; GRN=; YEL=; RED=; DIM=; R=; }
-ok()   { echo "  ${GRN}✓${R} $*"; }
-warn() { echo "  ${YEL}!${R} $*"; }
-die()  { echo "  ${RED}✗${R} $*" >&2; exit 1; }
+B=$'\e[1m'; GRN=$'\e[32m'; YEL=$'\e[33m'; RED=$'\e[31m'; CYN=$'\e[36m'; DIM=$'\e[2m'; R=$'\e[0m'
+[ -t 1 ] || { B=; GRN=; YEL=; RED=; CYN=; DIM=; R=; }
+# box lines and the spinner: Unicode where the terminal has it, else ASCII
+if [[ "$(locale charmap 2>/dev/null)" == UTF-8 ]]; then BX=(─ │ ╭ ╮ ╰ ╯); SPIN='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'; ARROW=→
+else BX=(- '|' + + + +); SPIN='|/-\'; ARROW='->'; fi
+ok()    { echo "  ${GRN}✓${R} $*"; }
+warn()  { echo "  ${YEL}!${R} $*"; }
+die()   { echo "  ${RED}✗${R} $*" >&2; exit 1; }
+title() { echo ""; echo "  ${B}${CYN}▸${R} ${B}$*${R}"; }
+hint()  { echo "    ${DIM}$*${R}"; }
+# run a command quietly behind a spinner, then ✓ LABEL; when it fails: ✗ LABEL and its output. Returns its exit status.
+step() {
+  local label="$1" log rc=0 pid i=0; shift; log=$(mktemp)
+  if [ -t 1 ]; then
+    "$@" > "$log" 2>&1 & pid=$!
+    while kill -0 "$pid" 2>/dev/null; do printf '\r  %s%s%s %s' "$CYN" "${SPIN:$((i++ % ${#SPIN})):1}" "$R" "$label"; sleep 0.12; done
+    wait "$pid" || rc=$?; printf '\r\e[K'
+  else "$@" > "$log" 2>&1 || rc=$?; fi
+  if [ "$rc" = 0 ]; then ok "$label"; else echo "  ${RED}✗${R} $label" >&2; sed 's/^/    /' "$log" | tail -25 >&2; fi
+  rm -f "$log"; return "$rc"
+}
+# lines in a box (colour $1); the width is that of the longest line, colours aside
+box() {
+  local c="$1" w=0 l s; shift
+  for l in "$@"; do s=$(printf '%s' "$l" | sed 's/\x1b\[[0-9;]*m//g'); [ ${#s} -gt $w ] && w=${#s}; done
+  rule() { printf "%$((w+2))s" "" | sed "s/ /${BX[0]}/g"; }
+  echo "  $c${BX[2]}$(rule)${BX[3]}$R"
+  for l in "$@"; do s=$(printf '%s' "$l" | sed 's/\x1b\[[0-9;]*m//g'); printf '  %s%s%s %s%*s %s%s%s\n' "$c" "${BX[1]}" "$R" "$l" $((w - ${#s})) "" "$c" "${BX[1]}" "$R"; done
+  echo "  $c${BX[4]}$(rule)${BX[5]}$R"
+}
 
 # this install's name: its folder's (/opt/nightwatch-dev -> nightwatch-dev): the compose project (containers, database)
 NAME=$(basename "$PWD" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-')
@@ -221,6 +246,7 @@ table() {
   tline "$bl" "$bm" "$br"
 }
 
+restart_app() { dc up -d nightwatch && wait_healthy; }
 wait_healthy() {
   local id s
   for _ in $(seq 1 90); do
@@ -277,11 +303,12 @@ login_box() {
   l=$(sed -n 's/^login: //p' <<<"$out" | tail -1); p=$(sed -n 's/^password: //p' <<<"$out" | tail -1)
   [ -n "$l" ] && [ -n "$p" ] || { warn "the app gave no new password"; return 1; }
   echo ""
-  echo "  ${B}NightWatch dashboard:${R} http://127.0.0.1:$(get PORT)"
-  echo "  ${B}login:${R} $l   ${B}password:${R} $p   (shown once: write it down)"
-  echo "  At the first sign-in you set your own e-mail and password, then the folders to scan and the alerts."
-  echo ""
+  box "$GRN" "${B}NightWatch dashboard${R}" "" \
+      "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
+      "${DIM}Shown once: write it down.${R}"
+  hint "At the first sign-in you set your own e-mail and password, then the folders to scan and the alerts."
 }
+dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
 restore() {
   local f="${1:-}"; [ -f "$f" ] || die "no such backup: $f"
@@ -296,6 +323,8 @@ restore() {
 case "${1:-help}" in
   setup)
     banner
+    title "Setting up NightWatch $(cat VERSION 2>/dev/null) ($NAME) in $PWD"
+    [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "downloaded and checked against SHA256SUMS; the command: $CMD"
     need_docker
     shift; URL=""; EMAIL=""; PORT=""; CHANNEL=stable; APPS_IN=()
     while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --email) EMAIL="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
@@ -352,42 +381,48 @@ EOF
     [ "$CHANNEL" = dev ] && ok "channel dev: the dev builds (image tag dev), not the releases"
     if [ -n "$EMAIL" ]; then
       echo ""
-      echo "  First account: ${B}$EMAIL${R}, password: ${B}$PASS${R}  (shown once: write it down; change it after signing in)"
+      box "$GRN" "${B}The first account${R}" "" "  Login     ${B}$EMAIL${R}" "  Password  ${B}${YEL}$PASS${R}" "" \
+          "${DIM}Shown once: write it down; change it after signing in.${R}"
     fi
-    echo "  Next: $CMD start$([ -z "$EMAIL" ] && echo "   (it shows the login, once)")"
+    [ -n "${NIGHTWATCH_FROM_INSTALL:-}" ] || hint "Next: $CMD start$([ -z "$EMAIL" ] && echo "   (it shows the login, once)")"
     ;;
   start)
     need_docker; need_env
     grep -q '^TZ=' .env || put TZ "$(host_tz)"   # installs from before the scan time: this server's time zone
-    dc up -d
-    echo "  starting (the first time, MySQL takes a minute)…"
-    wait_healthy || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
-    ok "NightWatch ($NAME$([ "$(get CHANNEL)" = dev ] && echo ", dev builds")) is running on this machine: http://127.0.0.1:$(get PORT)"
+    title "Starting NightWatch ($NAME$([ "$(get CHANNEL)" = dev ] && echo ", dev builds"))"
+    step "containers up" dc up -d || die "could not start the containers: see above"
+    step "healthy (the first time, MySQL takes a minute)" wait_healthy \
+      || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
     # setup --email: the app made the account from .env before it answered; the password leaves .env (the app keeps its hash)
     if [ -n "$(get ADMIN_PASSWORD)" ]; then
       dc logs nightwatch 2>/dev/null | grep -q '\[auth\] first account made' \
         || warn "this database had an account already: its own password stands, not the one setup showed (forgot it? $CMD password)"
       put ADMIN_PASSWORD ""; ok "the first password is no longer in .env"
     fi
+    U=$(get PUBLIC_URL)
+    if [ -n "$U" ]; then
+      if curl -fsS -o /dev/null --max-time 5 "$U/healthz" 2>/dev/null; then ok "answers at ${B}$U${R}"
+      else warn "$U does not answer yet: your web server must forward it to 127.0.0.1:$(get PORT) (README: \"Its address\")"; fi
+    fi
     if [ "$(get FIRST_LOGIN)" = yes ]; then
       login_box && put FIRST_LOGIN no || warn "no login shown: $CMD password, once it runs a NightWatch from 0.4.2 on"
     else
-      echo "    open it and sign in; forgot the password? $CMD password gives a new one"
-    fi
-    U=$(get PUBLIC_URL)
-    if [ -n "$U" ]; then
-      if curl -fsS -o /dev/null --max-time 5 "$U/healthz" 2>/dev/null; then ok "and at ${B}$U${R}"
-      else warn "$U does not answer yet: your web server must forward it to 127.0.0.1:$(get PORT) (README: \"Its address\")"; fi
+      echo ""
+      box "$GRN" "${B}NightWatch is running${R}" "" "  Open  ${B}$(dashboard_url)${R}"
+      hint "Forgot the password? $CMD password gives a new one."
     fi
     ;;
   address) need_env; shift; [ $# -gt 0 ] || die "$CMD address nightwatch.example.fr   (or: none)"
+    title "Its address"
     set_address "$1"
-    if [ -n "$(cid nightwatch)" ]; then dc up -d nightwatch >/dev/null 2>&1; wait_healthy && ok "restarted"; fi ;;
-  folders) need_env; shift; write_folders "$@"; if [ -n "$(cid nightwatch)" ]; then dc up -d nightwatch >/dev/null 2>&1; wait_healthy && ok "restarted: it scans them now (Scan now in the dashboard)"; fi ;;
-  stop) need_env; dc stop; ok "stopped (the data stays)" ;;
+    if [ -n "$(cid nightwatch)" ]; then step "restarted" restart_app; fi ;;
+  folders) need_env; shift; title "The folders it reads"; write_folders "$@"
+    if [ -n "$(cid nightwatch)" ]; then step "restarted: it scans them now (Scan now in the dashboard)" restart_app; fi ;;
+  stop) need_env; title "Stopping NightWatch ($NAME)"; step "stopped (the data stays)" dc stop || die "could not stop it" ;;
   password)
     need_docker; need_env
     [ -n "$(cid nightwatch)" ] || die "NightWatch is not running: $CMD start"
+    title "A new one-time password ($NAME)"
     login_box || die "no new password: see above"
     ;;
   status) need_docker; banner; installs ;;
@@ -414,14 +449,17 @@ EOF
         printf "  Take %s down (%s)? Its data stays. [y/N] " "$TC" "$T" > /dev/tty; read -r yes < /dev/tty
         case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
       fi
-      (cd "$T" && docker compose -p "$TN" down) || die "could not take it down"
-      ok "$TC is down ($T). Its data is kept: $TC start brings it back"; exit 0
+      title "Taking $TC down"
+      step "$TC is down ($T)" sh -c 'cd "$1" && docker compose -p "$2" down' _ "$T" "$TN" || die "could not take it down"
+      hint "Its data is kept: $TC start brings it back."; exit 0
     fi
     # remove: always confirmed by typing its command's name, even when named on the command line
     [ -r /dev/tty ] || die "remove asks you to confirm: run it in a terminal"
-    warn "this deletes $TC for good: its containers, its database (every scan, user and setting), its folder $T and its command"
+    box "$RED" "${B}${RED}Remove $TC for good${R}" "" "  its containers, its database (every scan, user and setting)," \
+        "  its folder $T and its command." "" "${DIM}A backup is kept first, in /var/backups/nightwatch.${R}"
     printf "  To confirm, type its name (%s): " "$TC" > /dev/tty; read -r yes < /dev/tty
     [ "$yes" = "$TC" ] || { echo "  nothing changed"; exit 0; }
+    title "Removing $TC"
     # a backup first, kept outside the folder that goes
     KEEP=/var/backups/nightwatch; mkdir -p "$KEEP" && chmod 700 "$KEEP"
     if F=$(cd "$T" && ./nightwatch backup >/dev/null 2>&1 && ls -1t backups/nightwatch-*.sql.gz | head -1) && [ -f "$T/$F" ]; then
@@ -430,16 +468,17 @@ EOF
       printf "  No backup could be made (is it running? the database must be). Remove it anyway? [y/N] " > /dev/tty; read -r yes < /dev/tty
       case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
     fi
-    (cd "$T" && docker compose -p "$TN" down -v --remove-orphans) || die "could not remove its containers: nothing else was deleted"
+    step "containers and database removed" sh -c 'cd "$1" && docker compose -p "$2" down -v --remove-orphans' _ "$T" "$TN" \
+      || die "could not remove its containers: nothing else was deleted"
     for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
       [ -L "$l" ] && [ "$(readlink -f "$l")" = "$T/nightwatch" ] && rm -f "$l"; done
     rm -rf "$T"
-    ok "$TC is removed ($T)"
+    ok "folder and command removed: $TC is gone ($T)"
     exit 0
     ;;
   logs) need_env; dc logs -f --tail 100 nightwatch ;;
-  backup) need_docker; backup >/dev/null ;;
-  restore) need_docker; restore "${2:-}"; dc up -d nightwatch; wait_healthy && ok "running again" ;;
+  backup) need_docker; title "Backup ($NAME)"; backup >/dev/null ;;
+  restore) need_docker; title "Restoring ${2:-} ($NAME)"; restore "${2:-}"; step "running again" restart_app || die "it does not start: $CMD logs" ;;
   update)
     need_docker; need_env
     # this script and docker-compose.yml from the newest signed release, each checked against the sha256 that release gives
@@ -466,14 +505,15 @@ EOF
       RUNNING=$(docker inspect --format '{{.Image}}' "$(cid nightwatch)" 2>/dev/null || true)
       fetch_files
       put NIGHTWATCH_VERSION dev
-      if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then dc pull nightwatch || { rm -f .new.*; die "could not download the dev build: nothing changed"; }; fi
+      title "Update ($NAME): the newest dev build"
+      if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then step "downloaded the newest dev build" dc pull nightwatch || { rm -f .new.*; die "could not download the dev build: nothing changed"; }; fi
       NEW_ID=$(docker image inspect --format '{{.Id}}' "$REPO:dev" 2>/dev/null || true)
       if [ -n "$RUNNING" ] && [ "$RUNNING" = "$NEW_ID" ] && [ ${#FILES[@]} -eq 0 ]; then ok "already on the newest dev build"; exit 0; fi
-      echo "${B}Update: the newest dev build${FILES[*]:+, and from the newest release: ${FILES[*]}}${R}"
+      [ ${#FILES[@]} -eq 0 ] || ok "from the newest signed release: ${FILES[*]}"
       FILE=$(backup)
       swap_files
-      dc up -d nightwatch
-      if wait_healthy; then rm -f .old.*; ok "the newest dev build is running${FILES[*]:+, with ${FILES[*]} from the newest release} (the backup before it: $FILE)"; exit 0; fi
+      if step "healthy" restart_app; then rm -f .old.*; echo ""
+        box "$GRN" "${B}The newest dev build is running${R}" "" "  Open    ${B}$(dashboard_url)${R}" "  Backup  $FILE"; exit 0; fi
       back_files
       warn "the new dev build did not start: going back to the one before, and the backup"
       dc logs --tail 20 nightwatch || true
@@ -498,13 +538,15 @@ EOF
     [ "$NEW" = "$LATEST" ] && fetch_files
     REPO=$(get NIGHTWATCH_IMAGE); REPO="${REPO:-ghcr.io/linexa-eu/nightwatch}"
     OLD_ID=$(docker image inspect --format '{{.Id}}' "$REPO:$OLD" 2>/dev/null || true)   # kept: a pull of the same tag replaces it
-    echo "${B}Update: $OLD → $NEW${R}"
+    title "Update ($NAME): $OLD $ARROW $NEW"
+    [ -z "$REL_LATEST" ] || ok "the newest release, $REL_LATEST: signed by SentriXa, checked on this server"
+    [ ${#FILES[@]} -eq 0 ] || ok "new from the release: ${FILES[*]}"
     FILE=$(backup)
     put NIGHTWATCH_VERSION "$NEW"
     swap_files
-    if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then dc pull nightwatch || { put NIGHTWATCH_VERSION "$OLD"; back_files; die "could not download $NEW: nothing changed"; }; fi
-    dc up -d nightwatch
-    if wait_healthy; then rm -f .old.*; ok "NightWatch $NEW is running (the backup before it: $FILE)"; exit 0; fi
+    if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then step "downloaded $NEW" dc pull nightwatch || { put NIGHTWATCH_VERSION "$OLD"; back_files; die "could not download $NEW: nothing changed"; }; fi
+    if step "$NEW started and healthy" restart_app; then rm -f .old.*; echo ""
+      box "$GRN" "${B}NightWatch $NEW is running${R}" "" "  Open    ${B}$(dashboard_url)${R}" "  Backup  $FILE ${DIM}(before the update)${R}"; exit 0; fi
     back_files
     warn "$NEW did not start: going back to $OLD and the backup"
     dc logs --tail 20 nightwatch || true
@@ -514,6 +556,10 @@ EOF
     wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
                  || die "the previous version does not start either: $CMD logs"
     ;;
-  help|-h|--help) banner; sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) banner
+    # the comment at the top of this file; in a terminal: the commands in bold, their notes dimmed
+    sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' | if [ -t 1 ]; then
+      sed -E "1s/.*/${B}&${R}/; s/^(  )(nightwatch [a-z]+( \[?[A-Z.]+\]?)?)( +)(.*)/\1${B}${CYN}\2${R}\4\5/; s/^(   +)([^ n].*)/\1${DIM}\2${R}/"
+    else cat; fi ;;
   *) die "unknown command: $1 ($CMD help)" ;;
 esac
