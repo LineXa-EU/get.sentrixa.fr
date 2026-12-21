@@ -14,7 +14,8 @@
 #        before a release: what is committed, released for real in a clone with a test key (kept on this machine), its image in a local registry,
 #        served at http://127.0.0.1:8099, to install it as an owner would. The dashboard: built at each release from its folder
 #        as it is (default /root/linexa/SentriXaBackend, or --app DIR), or a given --image. next: one more release, with what is
-#        committed here and the dashboard built again (an update); stop: everything removed but the test install.
+#        committed here and the dashboard built again (an update); dashboard: just the new dashboard, built and run on the
+#        test install, no release; stop: everything removed but the test install.
 #   scripts/release.sh key
 #        makes the signing key, once: ~/.sentrixa/release.key (never in a repo) and release-key.pem.
 #
@@ -192,6 +193,23 @@ cmd_try() {
       title "Local try: stopped"
       ok "the server, the registry, its images and $W removed"
       hint "The test install, if any, stays: sudo nightwatch-local remove" ;;
+    dashboard)
+      # just the new dashboard, no release: built from its folder, tagged as the image the test install runs, and that install
+      # restarted on it. Its data, login and password stay; its version number too (the dashboard's own shows the commit).
+      local D="${NIGHTWATCH_TRY_INSTALL:-/opt/nightwatch-local}" app img ver sha
+      [ -f "$D/.env" ] && [ -x "$D/nightwatch" ] || die "no test install in $D: install it first (scripts/release.sh try, then the one command)"
+      app=$(cat "$W/app" 2>/dev/null || echo "${NIGHTWATCH_APP_DIR:-/root/linexa/SentriXaBackend}")
+      [ -f "$app/Dockerfile" ] || die "no dashboard to build in $app"
+      ver=$(sed -n 's/^NIGHTWATCH_VERSION=//p' "$D/.env" | tail -1)
+      img=$(sed -n 's/^NIGHTWATCH_IMAGE=//p' "$D/.env" | tail -1)
+      [ -n "$img" ] || img=$(sed -n 's|^ *image: ${NIGHTWATCH_IMAGE:-\([^}]*\)}.*|\1|p' "$D/docker-compose.yml" | head -1)
+      [ -n "$ver" ] && [ -n "$img" ] || die "could not read which image $D runs"
+      sha=$(git -C "$app" rev-parse --short HEAD 2>/dev/null || echo local)
+      [ -z "$(git -C "$app" status --porcelain 2>/dev/null)" ] || sha="$sha+changes"
+      title "Local try: the new dashboard ($sha), no release"
+      step "the dashboard built from $app ($sha)" docker build -q --build-arg VERSION="$ver-$sha" -t "$img:$ver" "$app" \
+        || die "the dashboard does not build (see above)"
+      "$D/nightwatch" start < /dev/null ;;
     next)
       [ -d "$W/repo" ] || die "nothing prepared: scripts/release.sh try first"
       # next --image IMAGE: that image from now on; next --app DIR: built from DIR from now on
@@ -239,7 +257,7 @@ cmd_try() {
           "  Update  scripts/release.sh try next, then sudo nightwatch-local update" \
           "  End     sudo nightwatch-local remove, then scripts/release.sh try stop"
       ;;
-    *) die "scripts/release.sh try [--app DIR | --image IMAGE] | try next [--app DIR | --image IMAGE] | try stop" ;;
+    *) die "scripts/release.sh try [--app DIR | --image IMAGE] | try next [--app DIR | --image IMAGE] | try dashboard | try stop" ;;
   esac
 }
 

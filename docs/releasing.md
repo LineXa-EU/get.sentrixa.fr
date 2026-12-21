@@ -39,11 +39,18 @@ and curl. Run everything as root (or with sudo), in this repo:
 cd /root/linexa/SentriXa-nightwatch-get
 ```
 
-**To see a new dashboard**, once a test install is there: one line, no reinstall, even after `try stop` (the test key and the
-version count are kept on this machine):
+**To see a new dashboard**, once a test install is there: one line, no release. It builds the dashboard from its folder as
+it is now and restarts the test install on it; data, login and password stay:
 
 ```bash
-cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try next && sudo nightwatch-local update
+cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try dashboard
+```
+
+A change here (the command, install.sh, the compose file), or to test an update: a local release, then the update, no
+reinstall either (also after a `try stop`: the test key and the version count are kept on this machine):
+
+```bash
+scripts/release.sh try next && sudo nightwatch-local update
 ```
 
 "Not signed by our release key" at that update: the test install is from before the kept test key (an older local try).
