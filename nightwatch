@@ -220,7 +220,7 @@ change_folders() {
 # terminal under 60 columns, on one line.
 banner() {
   [ -t 1 ] || return 0
-  local night watch digits big=() row num="" c k i cols G D ver
+  local night watch i G D ver
   # the version installed (.env; update changes it), else that of the files here (before setup)
   ver=$( { [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true); ver="${ver:-${APP_VERSION:-}}"
   # a dev install: the build that runs, when one does
@@ -246,26 +246,10 @@ __        __    _       _
   \ V  V / (_| | || (__| | | |
    \_/\_/ \__,_|\__\___|_| |_|
 ART
-  # the version beside it, in the same letters: one line per row, 0 to 9 then the dot, ~ between them
-  mapfile -t digits <<'ART'
-  ___  ~ _ ~ ____  ~ _____ ~ _  _   ~ ____  ~  __   ~ _____ ~  ___  ~  ___  ~   
- / _ \ ~/ |~|___ \ ~|___ / ~| || |  ~| ___| ~ / /_  ~|___  |~ ( _ ) ~ / _ \ ~   
-| | | |~| |~  __) |~  |_ \ ~| || |_ ~|___ \ ~| '_ \ ~   / / ~ / _ \ ~| (_) |~   
-| |_| |~| |~ / __/ ~ ___) |~|__   _|~ ___) |~| (_) |~  / /  ~| (_) |~ \__, |~ _ 
- \___/ ~|_|~|_____|~|____/ ~   |_|  ~|____/ ~ \___/ ~ /_/   ~ \___/ ~   /_/ ~(_)
-ART
-  [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] && num="${BASH_REMATCH[0]}"
-  for i in 0 1 2 3 4; do
-    IFS='~' read -r -a row <<< "${digits[$i]}~"; big[i]=""
-    for ((c = 0; c < ${#num}; c++)); do k="${num:c:1}"; [ "$k" != . ] || k=10; big[i]+="${row[$k]}"; done
-  done
-  cols=$(tput cols 2>/dev/null || echo 80)
-  [ $((61 + ${#big[0]})) -le "$cols" ] || { num=""; big=(); }   # no room: in plain text, below
   echo ""
-  for i in "${!night[@]}"; do printf '  %s%-26s%-32s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "${big[$i]:-}" "$R"; done
+  for i in "${!night[@]}"; do printf '  %s%-26s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "$R"; done
   printf '  %sby SentriXa  ·  keeps watch over your server'"'"'s software%s\n' "$D" "$R"
-  # not drawn, or a dev build (its date and commit)
-  [ -z "$ver" ] || [ "$ver" = "$num" ] || printf '\n  %sNightWatch %s%s\n' "$B" "$ver" "$R"
+  [ -z "$ver" ] || printf '\n  %sNightWatch %s%s\n' "$B" "$ver" "$R"
   echo ""
 }
 
