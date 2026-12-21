@@ -320,6 +320,36 @@ restore() {
   ok "restored $f"
 }
 
+# help: the commands by what they are for, one line each, named as this install's command
+show_help() {
+  local w=20 C="$CMD" sec
+  [ "${C#/}" = "$C" ] || C="$PWD/nightwatch"
+  echo "  ${B}Usage:${R} sudo $C ${CYN}<command>${R}"
+  sec() { echo ""; echo "  ${B}$1${R}"; }
+  row() { printf '    %s%-*s%s  %s\n' "$CYN" "$w" "$1" "$R" "$2"; }
+  sec "Every day"
+  row "status"            "every NightWatch on this server, and how it is"
+  row "start"             "start it (the first time: shows the login, once)"
+  row "stop"              "stop it; the data stays"
+  row "logs"              "follow its log"
+  row "password"          "a new one-time password, shown once"
+  sec "Updates and backups"
+  row "update [VERSION]"  "the newest release, signed and checked; goes back by itself if it fails"
+  row "backup"            "the database into ./backups (the last 14 are kept)"
+  row "restore FILE"      "put a backup back (the current data is replaced)"
+  sec "Settings"
+  row "address DOMAIN"    "the address you open it at; none: this machine only"
+  row "folders DIR..."    "the folders with your apps, shared read-only"
+  row "setup [OPTIONS]"   "what the install runs: --apps --port --email --address --channel dev"
+  sec "Several on one server (prod, dev)"
+  row "down [WHICH]"      "take one down; its data stays"
+  row "remove [WHICH]"    "remove one for good (asks you to confirm; a backup is kept)"
+  echo ""
+  hint "This install: $PWD   settings and secrets: .env (600)"
+  hint "Another one:  curl -fsSL $GET_DEFAULT/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-dev sh"
+  echo ""
+}
+
 case "${1:-help}" in
   setup)
     banner
@@ -556,10 +586,6 @@ EOF
     wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
                  || die "the previous version does not start either: $CMD logs"
     ;;
-  help|-h|--help) banner
-    # the comment at the top of this file; in a terminal: the commands in bold, their notes dimmed
-    sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' | if [ -t 1 ]; then
-      sed -E "1s/.*/${B}&${R}/; s/^(  )(nightwatch [a-z]+( \[?[A-Z.]+\]?)?)( +)(.*)/\1${B}${CYN}\2${R}\4\5/; s/^(   +)([^ n].*)/\1${DIM}\2${R}/"
-    else cat; fi ;;
+  help|-h|--help) banner; show_help ;;
   *) die "unknown command: $1 ($CMD help)" ;;
 esac
