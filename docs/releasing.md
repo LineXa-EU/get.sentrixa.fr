@@ -39,7 +39,7 @@ and curl. Run everything as root (or with sudo), in this repo:
 cd /root/linexa/SentriXa-nightwatch-get
 ```
 
-**1. A local release**, served in the background. The dashboard in it is built from its folder, `/root/linexa/SentriXaBackend`,
+**a. A local release**, served in the background. The dashboard in it is built from its folder, `/root/linexa/SentriXaBackend`,
 as it is now (uncommitted changes included); it shows that commit in its version (e.g. `0.4.2-55d3bee`):
 
 ```bash
@@ -47,9 +47,9 @@ scripts/release.sh try
 ```
 
 Another folder: `--app DIR`; a given image instead: `--image IMAGE`. "Already prepared and served"? A local try is running:
-`scripts/release.sh try stop` first, or go on with it (step 5).
+`scripts/release.sh try stop` first, or go on with it (step e).
 
-**2. Install it, as an owner would**: the one command, into its own folder, so its command is `nightwatch-local`:
+**b. Install it, as an owner would**: the one command, into its own folder, so its command is `nightwatch-local`:
 
 ```bash
 curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
@@ -57,10 +57,10 @@ curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatc
 
 "Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
 
-**3. Sign in.** Open the address in the box it shows, with its login (`admin`) and one-time password: the dashboard asks only
+**c. Sign in.** Open the address in the box it shows, with its login (`admin`) and one-time password: the dashboard asks only
 for a password of your own, then the folders and the alerts.
 
-**4. The commands:**
+**d. The commands:**
 
 ```bash
 sudo nightwatch-local status       # every install on this machine, as a table
@@ -70,7 +70,7 @@ sudo nightwatch-local start
 sudo nightwatch-local help
 ```
 
-**5. An update, or a new dashboard.** After a change to the dashboard (in its folder) or here (committed), one more local release, with the dashboard
+**e. An update, or a new dashboard.** After a change to the dashboard (in its folder) or here (committed), one more local release, with the dashboard
 built again, then update to it:
 
 ```bash
@@ -78,7 +78,7 @@ scripts/release.sh try next
 sudo nightwatch-local update
 ```
 
-**6. The end:**
+**f. The end:**
 
 ```bash
 sudo nightwatch-local remove       # asks its name; keeps a backup in /var/backups/nightwatch
