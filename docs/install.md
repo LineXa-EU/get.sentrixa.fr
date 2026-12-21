@@ -129,37 +129,13 @@ and curl. Run everything as root (or with sudo), in this repo:
 cd /root/linexa/SentriXa-nightwatch-get
 ```
 
-**Working on the dashboard: live.** Once a test install is there, one line, and it runs the dashboard's folder itself:
-save a server file and it restarts in a second; save a screen and reload the page (Ctrl+F5). No build, no release, no
-update; data, login and password stay. Releases are for dev and prod.
+**To see a new dashboard**, once a test install is there: one line, no release. It builds the dashboard's image from its
+folder as it is now and restarts the test install on it; data, login and password stay. Run it after each change, then
+reload the page (Ctrl+F5):
 
 ```bash
-cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try live
+cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try dashboard
 ```
-
-To check it works:
-
-1. Open http://127.0.0.1:8095 and sign in with the test login (forgotten: `sudo nightwatch-local password`).
-2. Change a screen in `/root/linexa/SentriXaBackend/web/src` (a title, say) and save.
-3. About 2 seconds later, reload the page with Ctrl+F5: the change is there.
-4. A server change (`server/src`): save, it restarts in about a second, then reload the page.
-
-A change not shown? The screens' build log ends with "built in …"; an error there: fix it in the file and save again:
-
-```bash
-tail -5 /opt/nightwatch-local/.live-web.log
-```
-
-The log not moving: the watcher is not running (after a restart of the machine, say): `scripts/release.sh try live`
-again. The install really runs the folder: three folders under `/root/linexa/SentriXaBackend` here:
-
-```bash
-docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' nightwatch-local-nightwatch-1
-```
-
-Off (back to the image the install runs): `scripts/release.sh try live stop`. Still on after a restart of the machine or
-of NightWatch, except the screens' watcher: `try live` again starts it. A new npm package in the dashboard: `try
-dashboard` (builds its image and runs it); a new migration: `sudo nightwatch-local start` (it runs them at start).
 
 A change here (the command, install.sh, the compose file), or to test an update: a local release, then the update, no
 reinstall either (also after a `try stop`: the test key and the version count are kept on this machine):

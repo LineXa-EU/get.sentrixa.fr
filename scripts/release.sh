@@ -15,8 +15,7 @@
 #        served at http://127.0.0.1:8099, to install it as an owner would. The dashboard: built at each release from its folder
 #        as it is (default /root/linexa/SentriXaBackend, or --app DIR), or a given --image. next: one more release, with what is
 #        committed here and the dashboard built again (an update); dashboard: just the new dashboard, built and run on the
-#        test install, no release; live: the test install runs the dashboard's folder itself, changes seen on save (live
-#        stop: off); stop: everything removed but the test install.
+#        test install, no release; stop: everything removed but the test install.
 #   scripts/release.sh key
 #        makes the signing key, once: ~/.sentrixa/release.key (never in a repo) and release-key.pem.
 #
@@ -194,55 +193,6 @@ cmd_try() {
       title "Local try: stopped"
       ok "the server, the registry, its images and $W removed"
       hint "The test install, if any, stays: sudo nightwatch-local remove" ;;
-    live)
-      # the test install runs the dashboard's folder itself: server/src and shared mounted read-only, the server restarted on
-      # each save (node --watch); the screens rebuilt on each save into web/dist (vite build --watch, here), served from there.
-      # COMPOSE_FILE in its .env adds docker-compose.live.yml, so every nightwatch-local command keeps it. live stop: back to
-      # its image. A new npm package or migration: try dashboard (the image), or start (migrations run at start).
-      local D="${NIGHTWATCH_TRY_INSTALL:-/opt/nightwatch-local}" app pid
-      [ -f "$D/.env" ] && [ -x "$D/nightwatch" ] || die "no test install in $D: install it first (scripts/release.sh try, then the one command)"
-      app=$(cat "$W/app" 2>/dev/null || echo "${NIGHTWATCH_APP_DIR:-/root/linexa/SentriXaBackend}"); app=$(readlink -f "$app")
-      [ -f "$app/server/src/main.js" ] && [ -f "$app/web/package.json" ] || die "no dashboard folder in $app"
-      if [ "${2:-}" = stop ]; then
-        title "Local try: live off"
-        [ -f "$D/.live-web.pid" ] && { kill -- "-$(cat "$D/.live-web.pid")" 2>/dev/null || kill "$(cat "$D/.live-web.pid")" 2>/dev/null || true; }
-        rm -f "$D/.live-web.pid" "$D/docker-compose.live.yml"; sed -i '/^COMPOSE_FILE=/d' "$D/.env"
-        ok "the screens' watcher stopped, the live files removed"
-        "$D/nightwatch" start < /dev/null; exit 0
-      fi
-      [ -z "${2:-}" ] || die "scripts/release.sh try live | try live stop"
-      title "Local try: live from $app"
-      cat > "$D/docker-compose.live.yml" <<EOF
-# scripts/release.sh try live: the dashboard's folder itself, read-only; the server restarts on each save. Off: try live stop
-services:
-  nightwatch:
-    volumes:
-      - $app/server/src:/app/server/src:ro
-      - $app/shared:/app/shared:ro
-      - $app/web/dist:/app/web/dist:ro
-    entrypoint: ["sh", "-c", "cd /app/server && node src/migrate.js --wait && exec node --watch-path=src --watch-path=/app/shared src/main.js"]
-EOF
-      sed -i '/^COMPOSE_FILE=/d' "$D/.env"
-      echo "COMPOSE_FILE=docker-compose.yml:$( [ -f "$D/docker-compose.override.yml" ] && echo docker-compose.override.yml: )docker-compose.live.yml" >> "$D/.env"
-      ok "server code and screens mounted from $app (read-only)"
-      pid=$(cat "$D/.live-web.pid" 2>/dev/null || true)
-      if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-        # its own session, nothing inherited: it outlives this script and holds none of its output open
-        : > "$D/.live-web.log"
-        (cd "$app" && exec setsid nohup npm run build --workspace web -- --watch < /dev/null > "$D/.live-web.log" 2>&1) &
-        echo $! > "$D/.live-web.pid"
-        live_built() { for _ in $(seq 120); do grep -q "built in" "$D/.live-web.log" && return 0
-          grep -qi "error" "$D/.live-web.log" && return 1; sleep 1; done; return 1; }
-        step "the screens built, and rebuilt on each save (vite build --watch)" live_built \
-          || die "the screens did not build: $D/.live-web.log"
-      else ok "the screens' watcher runs already"; fi
-      "$D/nightwatch" start < /dev/null
-      echo ""
-      box "$GRN" "${B}Live: the dashboard runs from its folder${R}" "" \
-          "  Server code  save a file: it restarts in a second" \
-          "  Screens      save a file: reload the page (Ctrl+F5)" "" \
-          "${DIM}Off: scripts/release.sh try live stop. A new package or migration: try dashboard.${R}"
-      ;;
     dashboard)
       # just the new dashboard, no release: built from its folder, tagged as the image the test install runs, and that install
       # restarted on it. Its data, login and password stay; its version number too (the dashboard's own shows the commit).
@@ -307,7 +257,7 @@ EOF
           "  Update  scripts/release.sh try next, then sudo nightwatch-local update" \
           "  End     sudo nightwatch-local remove, then scripts/release.sh try stop"
       ;;
-    *) die "scripts/release.sh try [--app DIR | --image IMAGE] | try next [--app DIR | --image IMAGE] | try dashboard | try live [stop] | try stop" ;;
+    *) die "scripts/release.sh try [--app DIR | --image IMAGE] | try next [--app DIR | --image IMAGE] | try dashboard | try stop" ;;
   esac
 }
 
