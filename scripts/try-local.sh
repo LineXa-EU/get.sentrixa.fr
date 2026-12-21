@@ -6,7 +6,8 @@
 #                                          (default ghcr.io/linexa-eu/nightwatch:dev, the newest dev build), re-tagged A.
 #                                          It must have the one-time login (SentriXaBackend c5bd1c0 on); one built here:
 #                                          docker build -t nightwatch-local:app /root/linexa/SentriXaBackend, then --image nightwatch-local:app
-#   scripts/try-local.sh next              release B (one more), served in A's place: then test `nightwatch-local update`
+#   scripts/try-local.sh next              release B (one more) of what is committed now, served in A's place: then test
+#                                          `nightwatch-local update` (it brings the new command and compose file)
 #   scripts/try-local.sh stop              stop serving, remove the registry, its images and the work folder
 # Then, as the script says: install, setup, start, status, down, update, remove. The install is yours to remove
 # (sudo nightwatch-local remove). Nothing leaves this machine; the real release key is not used.
@@ -48,6 +49,10 @@ case "${1:-}" in
     ;;
   next)
     [ -d "$W/repo" ] || die "nothing prepared: scripts/try-local.sh first"
+    # what is committed here now, on top of the clone (its throwaway key and releases stay)
+    G -C "$W/repo" pull -q --no-rebase --no-edit origin "$(git -C "$SRC" rev-parse --abbrev-ref HEAD)" \
+      || die "could not take what is committed here into $W/repo: scripts/try-local.sh stop, then start again"
+    ok "what is committed here now ($(git -C "$SRC" rev-parse --short HEAD))"
     release; serve
     echo "  Now: sudo nightwatch-local update     (then: sudo nightwatch-local status)"
     ;;
