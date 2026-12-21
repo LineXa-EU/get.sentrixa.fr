@@ -5,7 +5,7 @@
 #
 #   scripts/release.sh new X.Y.Z --notes "What changed" [--notes "…"] [--security]
 #        a release of what is committed, locally: checks (a clean tree, a newer version, the key, the image X.Y.Z with the
-#        one-time login), then release-key.pem written into nightwatch, VERSION, SHA256SUMS and releases.json signed,
+#        password command), then release-key.pem written into nightwatch, VERSION, SHA256SUMS and releases.json signed,
 #        committed as "Release X.Y.Z" and tagged vX.Y.Z. Nothing pushed.
 #   scripts/release.sh publish
 #        get.sentrixa.fr's checks on what is committed, then pushes main (the public repo LineXa-EU/get.sentrixa.fr; the
@@ -77,11 +77,11 @@ cmd_new() {
   case "$REPO" in localhost[:/]*|127.0.0.1[:/]*) INSECURE=--insecure ;; esac
   step "image $REPO:$VERSION on the registry" docker manifest inspect $INSECURE "$REPO:$VERSION" \
     || die "no image $REPO:$VERSION: release the dashboard first (SentriXaBackend), or check the name"
-  # what the nightwatch command runs in it: the one-time login (nightwatch password, the first start), SentriXaBackend c5bd1c0 on
+  # what the nightwatch command runs in it: account.js, the password (nightwatch password, the first start), SentriXaBackend c5bd1c0 on
   has_login() { local c rc=0; c=$(docker create "$REPO:$VERSION") || return 1
     docker cp "$c:/app/server/src/account.js" - >/dev/null || rc=1; docker rm "$c" >/dev/null 2>&1 || true; return $rc; }
-  step "the one-time login the command uses, in the image" has_login \
-    || die "$REPO:$VERSION has no /app/server/src/account.js (the one-time login): a dashboard release from SentriXaBackend c5bd1c0 on is needed"
+  step "the password command the nightwatch command uses, in the image" has_login \
+    || die "$REPO:$VERSION has no /app/server/src/account.js (the password command): a dashboard release from SentriXaBackend c5bd1c0 on is needed"
 
   # from here on the root files change: put them back as committed if anything fails
   trap 'echo "  ✗ stopped: the files are put back as they were committed" >&2; git checkout -q HEAD -- "${OUT[@]}" 2>/dev/null || true' ERR

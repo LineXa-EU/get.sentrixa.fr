@@ -1,10 +1,10 @@
 #!/bin/bash
 # NightWatch, self-hosted: the one command to run it. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
-#   nightwatch password           a new one-time password for the first account, shown once (the old one stops working)
+#   nightwatch password           a new password for the first account, shown once (the old one stops working)
 #   nightwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
 #                                 what install.sh runs, without questions; by hand only to choose other settings. Defaults: the
-#                                 folders /var/www /srv /opt /home that exist, the first free port from 8094, a one-time login.
+#                                 folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
 #   nightwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
@@ -291,13 +291,13 @@ backup() {
   echo "$f"
 }
 
-# a new one-time password for the first owner, from the app (it makes the account "admin" when there is none, and ends the
-# owner's sessions): shown once here, kept nowhere but as its hash. At the next sign-in, the owner chooses a password
+# a new password for the first owner, from the app (it makes the account "admin" when there is none, keeps the login, and
+# ends its sessions): shown once here, kept nowhere but as its hash. It is the password, until the next `password`.
 # of their own.
 login_box() {
   local out l p
   out=$(dc exec -T nightwatch node server/src/account.js reset < /dev/null 2>&1) || {
-    case "$out" in *"Cannot find module"*) warn "this NightWatch image has no one-time login (an image from before 0.4.2): $CMD update first" ;;
+    case "$out" in *"Cannot find module"*) warn "this NightWatch image cannot make a password (an image from before 0.4.2): $CMD update first" ;;
                    *) warn "the app gave no new password: $(echo "$out" | tail -1)" ;; esac
     return 1; }
   l=$(sed -n 's/^login: //p' <<<"$out" | tail -1); p=$(sed -n 's/^password: //p' <<<"$out" | tail -1)
@@ -305,8 +305,8 @@ login_box() {
   echo ""
   box "$GRN" "${B}NightWatch dashboard${R}" "" \
       "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
-      "${DIM}Shown once: write it down.${R}"
-  hint "At the first sign-in you choose your password, then the folders to scan and where the alerts go."
+      "${DIM}Shown once: write it down. A new one: sudo $CMD password${R}"
+  hint "At the first sign-in: the folders to scan, where the alerts go, the first scan."
 }
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
@@ -332,7 +332,7 @@ show_help() {
   row "start"             "start it (the first time: shows the login, once)"
   row "stop"              "stop it; the data stays"
   row "logs"              "follow its log"
-  row "password"          "change or recover the password: a new one-time one, shown once"
+  row "password"          "a new password, shown once: the old one stops working"
   sec "Updates and backups"
   row "update [VERSION]"  "the newest release, signed and checked; goes back by itself if it fails"
   row "backup"            "the database into ./backups (the last 14 are kept)"
@@ -373,9 +373,9 @@ case "${1:-help}" in
     fi
     # the folders where apps usually are, those that exist here (read-only); the owner narrows them in the dashboard
     [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$d"); done; FOLDERS_OPTIONAL=1; }
-    # the first account: by default none here; at the first start, `start` asks the app for a one-time login (admin) and shows
-    # it once. With --login: that login, its password made here, shown once, and blanked from .env once the account exists;
-    # one-time all the same: its owner chooses a password at the first sign-in. (--email: the old name of --login.)
+    # the first account: by default none here; at the first start, `start` asks the app for a password for admin and shows it
+    # once. With --login: that login, its password made here, shown once, and blanked from .env once the account exists.
+    # (--email: the old name of --login.)
     if [ -n "$LOGIN" ]; then LOGIN=$(echo "$LOGIN" | tr 'A-Z' 'a-z')
       [[ "$LOGIN" =~ ^[a-z0-9._@-]{2,64}$ ]] || die "--login: 2 to 64 of a-z 0-9 . _ - @ (e.g. admin)"; fi
     PASS=""; [ -n "$LOGIN" ] && PASS=$(secret 18)
@@ -392,10 +392,10 @@ PUBLIC_URL=
 SCAN_AT=04:00
 TZ=$(host_tz)
 # the first account (a login, not an e-mail): its password only with setup --login, blanked once the account exists (the
-# dashboard keeps its hash). Without it, the first start asks the app for a one-time login and shows it.
+# dashboard keeps its hash). Without it, the first start asks the app for a password and shows it.
 ADMIN_LOGIN=${LOGIN:-admin}
 ADMIN_PASSWORD=$PASS
-# yes until the first start has shown the one-time login
+# yes until the first start has shown the login
 FIRST_LOGIN=$([ -n "$LOGIN" ] && echo no || echo yes)
 DB_PASSWORD=$(secret 24)
 DB_ROOT_PASSWORD=$(secret 24)
@@ -416,7 +416,7 @@ EOF
     if [ -n "$LOGIN" ]; then
       echo ""
       box "$GRN" "${B}The first account${R}" "" "  Login     ${B}$LOGIN${R}" "  Password  ${B}${YEL}$PASS${R}" "" \
-          "${DIM}Shown once: write it down. At the first sign-in you choose your own.${R}"
+          "${DIM}Shown once: write it down. A new one: sudo $CMD password${R}"
     fi
     [ -n "${NIGHTWATCH_FROM_INSTALL:-}" ] || hint "Next: $CMD start$([ -z "$LOGIN" ] && echo "   (it shows the login, once)")"
     ;;
@@ -443,7 +443,7 @@ EOF
     else
       echo ""
       box "$GRN" "${B}NightWatch is running${R}" "" "  Open  ${B}$(dashboard_url)${R}"
-      hint "Forgot or want to change the password? $CMD password gives a new one-time one."
+      hint "A new password (forgotten, or to change it): sudo $CMD password"
     fi
     ;;
   address) need_env; shift; [ $# -gt 0 ] || die "$CMD address nightwatch.example.fr   (or: none)"
@@ -456,7 +456,7 @@ EOF
   password)
     need_docker; need_env
     [ -n "$(cid nightwatch)" ] || die "NightWatch is not running: $CMD start"
-    title "A new one-time password ($NAME)"
+    title "A new password ($NAME)"
     login_box || die "no new password: see above"
     ;;
   status) need_docker; banner; installs ;;

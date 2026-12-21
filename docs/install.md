@@ -21,15 +21,15 @@ and shows once:
   login: admin   password: …   (shown once: write it down)
 ```
 
-At the first sign-in you choose your password (the shown one then stops working), then the folders to scan and where the
-alerts go. The login stays `admin` (no e-mail is needed to sign in). The password is written nowhere.
+That is the password: write it down, it is stored nowhere readable (the dashboard keeps only its hash). The first sign-in
+opens a short setup: the folders to scan, where the alerts go, the first scan. No e-mail is needed to sign in.
 
-Logins and passwords are not managed in the dashboard. To change or recover the password, on the server:
-`sudo nightwatch password` gives a new one-time password, shown once (the old one stops working); at the next sign-in you
-choose your own again. Another login than `admin`: `--login` at install (below).
+Logins and passwords are not managed in the dashboard. A new password (forgotten, or to change it), on the server:
+`sudo nightwatch password` shows a new one, once; the old one stops working and its sessions end. The login stays. Another
+login than `admin`: `--login` at install (below).
 
 Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps --port 8097 --login ops`
-(`--login`: another login than `admin`; its one-time password is shown once and leaves `.env` at the first start).
+(`--login`: another login than `admin`; its password is shown once and leaves `.env` at the first start).
 
 ## Its address
 
@@ -99,7 +99,7 @@ new version. If it doesn't start, it goes back by itself to the previous version
 | | |
 |---|---|
 | `nightwatch status` | every NightWatch on this server (prod, dev): running or down, version, port, address, folder |
-| `nightwatch password` | a new one-time password for the first account, shown once |
+| `nightwatch password` | a new password for the first account, shown once; the old one stops working |
 | `nightwatch logs` | its log |
 | `nightwatch backup` | the database into `./backups` (the last 14 are kept). Back up `.env` too: without it the agents' tokens can't be read |
 | `nightwatch restore FILE` | put a backup back |
@@ -146,14 +146,14 @@ curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatc
 
 "Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
 
-**3. Sign in.** Open the address in the box it shows, with its login (`admin`) and one-time password: the dashboard asks only
-for a password of your own, then the folders and the alerts.
+**3. Sign in.** Open the address in the box it shows, with its login (`admin`) and password: the dashboard opens its setup
+(the folders, the alerts, the first scan).
 
 **4. The commands:**
 
 ```bash
 sudo nightwatch-local status       # every install on this machine, as a table
-sudo nightwatch-local password     # a new one-time password: the old one stops working
+sudo nightwatch-local password     # a new password: the old one stops working
 sudo nightwatch-local stop
 sudo nightwatch-local start
 sudo nightwatch-local help

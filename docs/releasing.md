@@ -7,7 +7,7 @@ A release is two projects, one right after the other:
    `releases.json` (signed), through get.sentrixa.fr. Until it is published, `nightwatch update` says the installed version is
    the newest: publish it right after the image.
 
-The image must have the one-time login the command uses (`/app/server/src/account.js`, SentriXaBackend c5bd1c0 on):
+The image must have the password command the `nightwatch` command uses (`/app/server/src/account.js`, SentriXaBackend c5bd1c0 on):
 `release.sh` refuses one without it.
 
 ## Once: the signing key
@@ -66,14 +66,14 @@ curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatc
 
 "Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
 
-**c. Sign in.** Open the address in the box it shows, with its login (`admin`) and one-time password: the dashboard asks only
-for a password of your own, then the folders and the alerts.
+**c. Sign in.** Open the address in the box it shows, with its login (`admin`) and password: the dashboard opens its setup
+(the folders, the alerts, the first scan).
 
 **d. The commands:**
 
 ```bash
 sudo nightwatch-local status       # every install on this machine, as a table
-sudo nightwatch-local password     # a new one-time password: the old one stops working
+sudo nightwatch-local password     # a new password: the old one stops working
 sudo nightwatch-local stop
 sudo nightwatch-local start
 sudo nightwatch-local help
@@ -107,7 +107,7 @@ candidates before prod: not decided yet.
 and goes out to every install. Steps, in this order, e.g. 0.4.2:
 
 1. **The dashboard first.** The dashboard project (SentriXaBackend) publishes `ghcr.io/linexa-eu/nightwatch:0.4.2`, from a
-   commit that has what the command needs (the one-time login: c5bd1c0 on; the login without e-mail: 031f241 on). That tag is
+   commit that has what the command needs (the password command: c5bd1c0 on; the login without e-mail: 031f241 on; the shown password is the password: 0de5b2b on). That tag is
    what tells every install a new version is out, so do steps 2 and 3 right after it: until then their update says there is
    nothing newer. Check it is there:
 
@@ -150,7 +150,7 @@ and run it again. After step 3 a release cannot be taken back: the next version 
 one by themselves).
 
 `release.sh new X.Y.Z` stops at the first check that fails, and changes nothing then: a clean tree, a version newer than
-`VERSION`, no tag `vX.Y.Z`, the signing key, the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z` with the one-time login in it.
+`VERSION`, no tag `vX.Y.Z`, the signing key, the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z` with the password command in it (`account.js`).
 Then it writes `release-key.pem` into `nightwatch` (and another image or get address, if set), writes
 `VERSION` and `SHA256SUMS`, signs `releases.json` (this version and its notes, the versions before it, each file's sha256),
 commits "Release X.Y.Z" (your name, `noreply@sentrixa.fr`) and tags `vX.Y.Z`, locally.
