@@ -105,6 +105,12 @@ scripts/release.sh try next
 sudo nightwatch-local update
 ```
 
+Only the dashboard changed, and no update to test: no release needed, it is built and run on the test install directly:
+
+```bash
+scripts/release.sh try dashboard
+```
+
 **f. The end:**
 
 ```bash
