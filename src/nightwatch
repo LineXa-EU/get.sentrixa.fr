@@ -23,8 +23,8 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-B=$'\e[1m'; GRN=$'\e[32m'; YEL=$'\e[33m'; RED=$'\e[31m'; R=$'\e[0m'
-[ -t 1 ] || { B=; GRN=; YEL=; RED=; R=; }
+B=$'\e[1m'; GRN=$'\e[32m'; YEL=$'\e[33m'; RED=$'\e[31m'; DIM=$'\e[2m'; R=$'\e[0m'
+[ -t 1 ] || { B=; GRN=; YEL=; RED=; DIM=; R=; }
 ok()   { echo "  ${GRN}✓${R} $*"; }
 warn() { echo "  ${YEL}!${R} $*"; }
 die()  { echo "  ${RED}✗${R} $*" >&2; exit 1; }
@@ -165,11 +165,12 @@ installs() {
       for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do [ -L "$l" ] && dirname "$(readlink -f "$l")"; done
       echo "$PWD"; } | while read -r d; do [ -f "$d/nightwatch" ] && [ -f "$d/docker-compose.yml" ] && echo "$d"; done | sort -u)
   echo "${B}NightWatch on this server: ${#DIRS[@]} install$([ ${#DIRS[@]} -gt 1 ] && echo s)${R}"
+  local -a T_ROWS=() T_DOT=(); local here=0
   for d in "${DIRS[@]}"; do
     local cmd ch ver port addr state env="$d/.env"
     cmd=$(cmd_of "$d"); CMDS+=("$cmd"); n=$((n+1))
     if [ -f "$env" ]; then
-      ch=$(sed -n 's/^CHANNEL=//p' "$env" | tail -1); [ "$ch" = dev ] && ch="dev (the dev builds)" || ch="prod (the releases)"
+      ch=$(sed -n 's/^CHANNEL=//p' "$env" | tail -1); [ "$ch" = dev ] || ch=prod
       port=$(sed -n 's/^PORT=//p' "$env" | tail -1); addr=$(sed -n 's/^PUBLIC_URL=//p' "$env" | tail -1)
     else ch="not set up"; port=""; addr=""; fi
     c=$(docker ps -aq --filter "label=com.docker.compose.project.working_dir=$d" --filter label=com.docker.compose.service=nightwatch | head -1)
@@ -178,12 +179,46 @@ installs() {
       ver=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$c" | sed -n 's/^PH_VERSION=//p')
     elif [ -f "$env" ]; then state="down"; ver=$(sed -n 's/^NIGHTWATCH_VERSION=//p' "$env" | tail -1); [ "$ver" = dev ] && ver=""
     else state="never started"; ver=$(cat "$d/VERSION" 2>/dev/null || true); fi
-    case "$state" in "running, healthy"|running) line="${GRN}●${R}" ;; *) line="${YEL}○${R}" ;; esac
-    if [ "$d" = "$(readlink -f "$PWD")" ]; then line="$line ${B}$cmd${R}  (this command)"; else line="$line $cmd"; fi
-    echo "  $n) $line"
-    echo "      $state · $ch${ver:+ · $ver}${port:+ · http://127.0.0.1:$port}${addr:+ · $addr}"
-    echo "      $d"
+    case "$state" in "running, healthy"|running) T_DOT+=(on) ;; *) T_DOT+=(off) ;; esac
+    local me=""; [ "$d" = "$(readlink -f "$PWD")" ] && { me=" *"; here=1; }
+    T_ROWS+=("$(printf '%s\x1f' "$n" "$cmd$me" "$state" "$ch" "${ver:--}" "${addr:-${port:+http://127.0.0.1:$port}}" "$d")")
   done
+  table "Install,State,Channel,Version,Dashboard,Folder" || {
+    # too narrow for the table: one install per three lines
+    local r f; for i in "${!T_ROWS[@]}"; do IFS=$'\x1f' read -r -a f <<< "${T_ROWS[$i]}"
+      [ "${T_DOT[$i]}" = on ] && r="${GRN}●${R}" || r="${YEL}○${R}"
+      echo "  ${f[0]}) $r ${B}${f[1]}${R}"; echo "      ${f[2]} · ${f[3]} · ${f[4]}${f[5]:+ · ${f[5]}}"; echo "      ${f[6]}"; done; }
+  [ "$here" = 1 ] && echo "  ${DIM}* this command${R}"
+  return 0
+}
+
+# T_ROWS (tab-separated: number, then the columns named in $1) as a table with borders; T_DOT: on/off, a green or yellow dot
+# before the first column. Returns 1 (prints nothing) when it would not fit the terminal.
+table() {
+  local -a head w; local IFS=$'\x1f' i j f row cols bar
+  IFS=, read -r -a head <<< "#,$1"
+  for i in "${!head[@]}"; do w[$i]=${#head[$i]}; done
+  for row in "${T_ROWS[@]}"; do read -r -a f <<< "$row"
+    for i in "${!head[@]}"; do j=${#f[$i]}; [ "$i" = 1 ] && j=$((j+2)); [ "$j" -gt "${w[$i]}" ] && w[$i]=$j; done; done
+  j=1; for i in "${!w[@]}"; do j=$((j+w[i]+3)); done
+  if [ -t 1 ]; then cols=$(tput cols 2>/dev/null || echo 80); else cols=1000; fi
+  [ "$j" -le "$((cols-2))" ] || return 1
+  local h v tl tm tr ml mm mr bl bm br on=● off=○
+  if [[ "$(locale charmap 2>/dev/null)" == UTF-8 ]]; then h=─ v=│ tl=┌ tm=┬ tr=┐ ml=├ mm=┼ mr=┤ bl=└ bm=┴ br=┘
+  else h=- v='|' tl=+ tm=+ tr=+ ml=+ mm=+ mr=+ bl=+ bm=+ br=+ on='*' off=o; fi
+  tline() { local s="  ${DIM}$1" k; for k in "${!w[@]}"; do s+=$(printf "%$((w[k]+2))s" "" | sed "s/ /$h/g"); [ "$k" -lt $(( ${#w[@]}-1 )) ] && s+="$2"; done; echo "$s$3${R}"; }
+  tline "$tl" "$tm" "$tr"
+  bar="  ${DIM}$v${R}"; for i in "${!head[@]}"; do bar+=" ${B}$(printf "%-${w[$i]}s" "${head[$i]}")${R} ${DIM}$v${R}"; done; echo "$bar"
+  tline "$ml" "$mm" "$mr"
+  for j in "${!T_ROWS[@]}"; do read -r -a f <<< "${T_ROWS[$j]}"
+    bar="  ${DIM}$v${R}"
+    for i in "${!head[@]}"; do
+      if [ "$i" = 1 ]; then
+        [ "${T_DOT[$j]}" = on ] && bar+=" ${GRN}$on${R} " || bar+=" ${YEL}$off${R} "
+        bar+="${B}$(printf "%-$((w[i]-2))s" "${f[$i]}")${R} ${DIM}$v${R}"
+      else bar+=" $(printf "%-${w[$i]}s" "${f[$i]:-}") ${DIM}$v${R}"; fi
+    done; echo "$bar"; done
+  tline "$bl" "$bm" "$br"
 }
 
 wait_healthy() {
