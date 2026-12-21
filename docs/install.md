@@ -121,6 +121,16 @@ and curl. Run everything as root (or with sudo), in this repo:
 cd /root/linexa/SentriXa-nightwatch-get
 ```
 
+**To see a new dashboard**, once a test install is there: one line, no reinstall, even after `try stop` (the test key and the
+version count are kept on this machine):
+
+```bash
+cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try next && sudo nightwatch-local update
+```
+
+"Not signed by our release key" at that update: the test install is from before the kept test key (an older local try).
+Once, remove it and install again: `sudo nightwatch-local remove`, then steps 1 and the next one. After that, the line above.
+
 **Starting fresh** (an old local try or test install from before, another dashboard): remove both, then start again
 from step 1.
 
@@ -146,7 +156,8 @@ Another folder: `--app DIR`; a given image instead: `--image IMAGE`. "Already pr
 curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
 ```
 
-"Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
+"Installed here already"? A test install is there: update it (step 5), or remove it to start over
+(`sudo nightwatch-local remove`).
 
 **3. Sign in.** Open the address in the box it shows, with its login (`admin`) and password: the dashboard opens its setup
 (the alerts, then the first scan).
@@ -162,7 +173,7 @@ sudo nightwatch-local help
 ```
 
 **5. An update, or a new dashboard.** After a change to the dashboard (in its folder) or here (committed), one more local release, with the dashboard
-built again, then update to it:
+built again, then update to it (no reinstall, also after a `try stop`):
 
 ```bash
 scripts/release.sh try next
