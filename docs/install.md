@@ -122,6 +122,9 @@ the files as they are.
 
 ## Every day
 
+`nwatch` is a shortcut for `nightwatch`: `sudo nwatch status` (a second install, `nightwatch-dev`: `nwatch-dev`). Not made when
+the server already has a program of that name.
+
 | | |
 |---|---|
 | `nightwatch status` | every NightWatch on this server (prod, dev): running or down, version, port, address, folder |

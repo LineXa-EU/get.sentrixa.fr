@@ -63,6 +63,15 @@ CMD="$PWD/nightwatch"
 for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
   [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$PWD/nightwatch")" ] && { CMD=$(basename "$l"); break; }
 done
+# its shortcut, the same command: nwatch (nightwatch-dev: nwatch-dev). Made here once it is set up, so older installs get it
+# after an update; never over another program of that name -> SHORT, empty when there is none
+SHORT=""
+case "$CMD" in nightwatch*)
+  SHORT="nwatch${CMD#nightwatch}"; l="/usr/local/bin/$SHORT"
+  if [ ! -e "$l" ] && [ ! -L "$l" ] && [ -f .env ] && [ -w /usr/local/bin ] && ! command -v "$SHORT" >/dev/null; then
+    ln -s "$PWD/nightwatch" "$l" 2>/dev/null || true; fi
+  [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$PWD/nightwatch")" ] || SHORT="" ;;
+esac
 dc() { docker compose -p "$NAME" "$@"; }
 need_docker() { command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "Docker with the compose plugin is needed (https://docs.docker.com/engine/install/)"; }
 need_env() { [ -f .env ] || die "not set up yet: $CMD setup"; }
@@ -390,6 +399,7 @@ login_box() {
       "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
       "${DIM}Shown once: write it down. A new one: sudo $CMD password${R}"
   hint "At the first sign-in: where the alerts go, then the first scan. The folders it reads: sudo $CMD folders"
+  [ -z "$SHORT" ] || hint "Shorter to type: ${SHORT}, the same command (sudo $SHORT status)"
 }
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
@@ -407,7 +417,7 @@ restore() {
 show_help() {
   local w=20 C="$CMD" sec
   [ "${C#/}" = "$C" ] || C="$PWD/nightwatch"
-  echo "  ${B}Usage:${R} sudo $C ${CYN}<command>${R}"
+  echo "  ${B}Usage:${R} sudo $C ${CYN}<command>${R}$([ -z "$SHORT" ] || echo "   ${DIM}or, shorter: sudo $SHORT <command>${R}")"
   sec() { echo ""; echo "  ${B}$1${R}"; }
   row() { printf '    %s%-*s%s  %s\n' "$CYN" "$w" "$1" "$R" "$2"; }
   sec "Every day"
@@ -579,7 +589,7 @@ EOF
     T=""
     if [[ "$pick" =~ ^[0-9]+$ ]]; then [ "$pick" -ge 1 ] && [ "$pick" -le ${#DIRS[@]} ] && T="${DIRS[$((pick-1))]}"
     else for i in "${!DIRS[@]}"; do
-      { [ "$pick" = "${CMDS[$i]}" ] || [ "$(readlink -f "$pick" 2>/dev/null)" = "${DIRS[$i]}" ]; } && { T="${DIRS[$i]}"; break; }; done; fi
+      { [ "$pick" = "${CMDS[$i]}" ] || [ "${pick/#nwatch/nightwatch}" = "${CMDS[$i]}" ] || [ "$(readlink -f "$pick" 2>/dev/null)" = "${DIRS[$i]}" ]; } && { T="${DIRS[$i]}"; break; }; done; fi
     [ -n "$T" ] || die "no such NightWatch here: $pick (see the list above)"
     TN=$(basename "$T" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'); TC=$(cmd_of "$T")
     if [ "$ACT" = down ]; then
@@ -608,7 +618,7 @@ EOF
     fi
     step "containers and database removed" sh -c 'cd "$1" && docker compose -p "$2" down -v --remove-orphans' _ "$T" "$TN" \
       || die "could not remove its containers: nothing else was deleted"
-    for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
+    for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-* /usr/local/bin/nwatch /usr/local/bin/nwatch-*; do
       [ -L "$l" ] && [ "$(readlink -f "$l")" = "$T/nightwatch" ] && rm -f "$l"; done
     rm -rf "$T"
     ok "folder and command removed: $TC is gone ($T)"
