@@ -107,3 +107,66 @@ new version. If it doesn't start, it goes back by itself to the previous version
 | `nightwatch stop` | stop (the data stays) |
 | `nightwatch down [WHICH]` | take one install down: asks which (prod, dev…), its data stays; `start` brings it back |
 | `nightwatch remove [WHICH]` | remove one for good: asks which, then its name to confirm. A backup is kept first in `/var/backups/nightwatch` |
+
+## Try it on your own machine first
+
+Before a release, the same install can run on a Linux machine of yours (here: WSL Ubuntu), from this repo, with nothing sent
+anywhere: `scripts/release.sh try` releases what is committed with a throwaway key, puts the dashboard image in a registry on
+this machine, and serves the files at `http://127.0.0.1:8099` in place of get.sentrixa.fr. Needs Docker, git, node, python3
+and curl. Run everything as root (or with sudo), in this repo:
+
+```bash
+cd /root/linexa/SentriXa-nightwatch-get
+```
+
+**1. The dashboard to try.** An image built from the dashboard project, as it is in its folder (uncommitted changes included):
+
+```bash
+docker build -t nightwatch-local:app /root/linexa/SentriXaBackend
+```
+
+**2. A local release of it**, served in the background:
+
+```bash
+scripts/release.sh try --image nightwatch-local:app
+```
+
+"Already prepared and served"? A local try is running: `scripts/release.sh try stop` first, or go on with it.
+
+**3. Install it, as an owner would**: the one command, into its own folder, so its command is `nightwatch-local`:
+
+```bash
+curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
+```
+
+"Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
+
+**4. Sign in.** Open the address in the box it shows, with its login (`admin`) and one-time password: the dashboard asks only
+for a password of your own, then the folders and the alerts.
+
+**5. The commands:**
+
+```bash
+sudo nightwatch-local status       # every install on this machine, as a table
+sudo nightwatch-local password     # a new one-time password: the old one stops working
+sudo nightwatch-local stop
+sudo nightwatch-local start
+sudo nightwatch-local help
+```
+
+**6. An update.** Commit a change here, then one more local release, and update to it:
+
+```bash
+scripts/release.sh try next
+sudo nightwatch-local update
+```
+
+**7. The end:**
+
+```bash
+sudo nightwatch-local remove       # asks its name; keeps a backup in /var/backups/nightwatch
+scripts/release.sh try stop        # the local server, the registry and its images
+```
+
+Each local release is the same dashboard image under a new version number, so the dashboard keeps showing the version it was
+built with. Your real release key is not used, and nothing is pushed.

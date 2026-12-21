@@ -27,15 +27,8 @@ cd /root/linexa/SentriXa-nightwatch-get
 git commit …                                             # your edits to install.sh, nightwatch, docker-compose.yml
 ```
 
-**1. Local (WSL).** A release of what is committed, signed with a throwaway key, served on this machine:
-
-```bash
-scripts/release.sh try --image IMAGE    # IMAGE: the app to try, e.g. one built here: docker build -t nightwatch-local:app /root/linexa/SentriXaBackend
-curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh     # the one command, as an owner
-sudo nightwatch-local status; sudo nightwatch-local password; sudo nightwatch-local down; sudo nightwatch-local start
-scripts/release.sh try next && sudo nightwatch-local update                                  # an update
-sudo nightwatch-local remove && scripts/release.sh try stop                                  # the end
-```
+**1. Local (WSL).** A release of what is committed, signed with a throwaway key, served on this machine, installed
+as an owner would: [install.md, "Try it on your own machine first"](install.md#try-it-on-your-own-machine-first).
 
 **2. Dev.** The dev install runs the dashboard's dev builds (`sudo nightwatch-dev update`). A change to the command reaches it with
 the next release (its update takes the command and compose file of the newest signed release). Where dev could get release
