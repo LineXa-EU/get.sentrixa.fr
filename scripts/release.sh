@@ -10,11 +10,11 @@
 #   scripts/release.sh publish
 #        get.sentrixa.fr's checks on what is committed, then pushes main (the public repo LineXa-EU/get.sentrixa.fr; the
 #        server publishes it within 5 minutes). Nothing pushed if a check fails.
-#   scripts/release.sh try [--image IMAGE] | try next | try stop
+#   scripts/release.sh try [--app DIR | --image IMAGE] | try next | try stop
 #        before a release: what is committed, released for real in a clone with a throwaway key, its image in a local registry,
-#        served at http://127.0.0.1:8099, to install it as an owner would. IMAGE: the app to run (default the newest dev build);
-#        one built here: docker build -t nightwatch-local:app /root/linexa/SentriXaBackend. next: one more release (an update);
-#        stop: everything removed but the test install (sudo nightwatch-local remove).
+#        served at http://127.0.0.1:8099, to install it as an owner would. The dashboard: built at each release from its folder
+#        as it is (default /root/linexa/SentriXaBackend, or --app DIR), or a given --image. next: one more release, with what is
+#        committed here and the dashboard built again (an update); stop: everything removed but the test install.
 #   scripts/release.sh key
 #        makes the signing key, once: ~/.sentrixa/release.key (never in a repo) and release-key.pem.
 #
@@ -158,9 +158,18 @@ cmd_try() {
     die "could not serve $W/get on 127.0.0.1:8099 (in use? $W/http.log)"
   }
   # a release in the clone: its image re-tagged, `new`, the files served as get.sentrixa.fr's server would (644)
+  # the dashboard of this release: built now from the dashboard's folder, as it is (the default: every release has its code as
+  # it is now, uncommitted changes included), or a given image ($W/image)
   release() {
-    local v; v=$(bump "$W/repo/VERSION")
-    step "the app $(cat "$W/image") as $NIGHTWATCH_REGISTRY:$v" sh -c 'docker tag "$1" "$2" && docker push -q "$2"' _ "$(cat "$W/image")" "$NIGHTWATCH_REGISTRY:$v" \
+    local v img app sha; v=$(bump "$W/repo/VERSION")
+    if [ -f "$W/app" ]; then
+      app=$(cat "$W/app"); img=nightwatch-local:app
+      sha=$(git -C "$app" rev-parse --short HEAD 2>/dev/null || echo local)
+      [ -z "$(git -C "$app" status --porcelain 2>/dev/null)" ] || sha="$sha+changes"
+      step "the dashboard built from $app ($sha)" docker build -q --build-arg VERSION="$v-$sha" -t "$img" "$app" \
+        || die "the dashboard does not build (see above)"
+    else img=$(cat "$W/image"); fi
+    step "the app as $NIGHTWATCH_REGISTRY:$v" sh -c 'docker tag "$1" "$2" && docker push -q "$2"' _ "$img" "$NIGHTWATCH_REGISTRY:$v" \
       || die "could not push to the local registry"
     step "release $v signed (throwaway key)" sh -c 'cd "$1" && NIGHTWATCH_NEW_HISTORY="$2" scripts/release.sh new "$3" --notes "Local try $3"' _ "$W/repo" "${1:+quiet}" "$v" \
       || die "the release of $v was refused (see above)"
@@ -179,6 +188,11 @@ cmd_try() {
       hint "The test install, if any, stays: sudo nightwatch-local remove" ;;
     next)
       [ -d "$W/repo" ] || die "nothing prepared: scripts/release.sh try first"
+      # next --image IMAGE: that image from now on; next --app DIR: built from DIR from now on
+      case "${2:-}" in
+        --image) echo "${3:?--image IMAGE}" > "$W/image"; rm -f "$W/app" ;;
+        --app) readlink -f "${3:?--app DIR}" > "$W/app" ;;
+        "") ;; *) die "scripts/release.sh try next [--image IMAGE | --app DIR]" ;; esac
       # what is committed here now, into the clone; its own releases (VERSION, the signed history) and throwaway key stay
       br=$(git rev-parse --abbrev-ref HEAD)
       title "Local try: one more release"
@@ -190,13 +204,17 @@ cmd_try() {
       release; serve; ok "served at $NIGHTWATCH_GET_URL"
       echo ""
       box "$GRN" "${B}Release $RELEASED is served${R}" "" "  Now  ${B}sudo nightwatch-local update${R}" ;;
-    ""|--image)
-      IMAGE=ghcr.io/linexa-eu/nightwatch:dev
+    ""|--image|--app)
+      IMAGE=""; APP="${NIGHTWATCH_APP_DIR:-/root/linexa/SentriXaBackend}"
       [ "${1:-}" = --image ] && IMAGE="${2:?--image IMAGE}"
+      [ "${1:-}" = --app ] && APP="${2:?--app DIR}"
       for c in docker git node python3 curl; do command -v $c >/dev/null || die "$c is needed"; done
       serving && die "already prepared and served ($W): scripts/release.sh try next, or try stop"
-      rm -rf "$W"; mkdir -p "$W/get"; echo "$IMAGE" > "$W/image"
-      docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull -q "$IMAGE" >/dev/null || die "no image $IMAGE"
+      if [ -n "$IMAGE" ]; then
+        docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull -q "$IMAGE" >/dev/null || die "no image $IMAGE"
+      else [ -f "$APP/Dockerfile" ] || die "no dashboard to build in $APP (--app DIR, or --image IMAGE)"; fi
+      rm -rf "$W"; mkdir -p "$W/get"
+      if [ -n "$IMAGE" ]; then echo "$IMAGE" > "$W/image"; else readlink -f "$APP" > "$W/app"; fi
       title "Local try"
       hint "what is committed here, released for real with a throwaway key, on this machine only"
       docker rm -f "$REG" >/dev/null 2>&1 || true
@@ -213,7 +231,7 @@ cmd_try() {
           "  Update  scripts/release.sh try next, then sudo nightwatch-local update" \
           "  End     sudo nightwatch-local remove, then scripts/release.sh try stop"
       ;;
-    *) die "scripts/release.sh try [--image IMAGE] | try next | try stop" ;;
+    *) die "scripts/release.sh try [--app DIR | --image IMAGE] | try next [--app DIR | --image IMAGE] | try stop" ;;
   esac
 }
 
