@@ -65,8 +65,8 @@ case "${1:-}" in
     release 1; serve
     cat <<EOF
 
-  Now, as a server owner (Ctrl-C nothing: it is served in the background):
-    curl -fsSL $NIGHTWATCH_GET_URL/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local NIGHTWATCH_GET_URL=$NIGHTWATCH_GET_URL sh
+  Now, as a server owner (it is served in the background until scripts/try-local.sh stop):
+    curl -fsSL $NIGHTWATCH_GET_URL/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
     sudo nightwatch-local setup --apps /root/linexa --email you@example.fr --port 8197
     sudo nightwatch-local start          # then http://localhost:8197
     sudo nightwatch-local status         # every install of this machine, with the banner

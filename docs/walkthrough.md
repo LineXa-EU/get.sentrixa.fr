@@ -27,6 +27,22 @@ cd /root/linexa/SentriXa-nightwatch-get && scripts/rehearse.sh
 It ends with "Rehearsal passed." (docs/releasing.md, "Rehearse it on this machine", says what it checks). Run it after any
 change to `scripts/`, and before the first real release after a change to the pull script in linexa-infra.
 
+## Step 1b. Install what is committed, on this machine, before releasing it
+
+```bash
+cd /root/linexa/SentriXa-nightwatch-get && scripts/try-local.sh       # prints the next commands
+curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
+sudo nightwatch-local setup --apps /root/linexa --email you@example.fr --port 8197
+sudo nightwatch-local start                                            # http://localhost:8197
+sudo nightwatch-local status; sudo nightwatch-local down; sudo nightwatch-local start
+scripts/try-local.sh next && sudo nightwatch-local update              # an update, to the next local release
+sudo nightwatch-local remove && scripts/try-local.sh stop              # the end
+```
+
+It releases what is committed here, in a clone, signed with a throwaway key (the real one is not used), with the app's
+newest dev build (`--image` for another) in a local registry, and serves it at `http://127.0.0.1:8099` in place of
+get.sentrixa.fr. Nothing leaves this machine.
+
 ## Step 2. Be a client (on a test server, or a WSL folder)
 
 ```bash
