@@ -3,14 +3,13 @@
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
 #   nwatch password           a new password for the first account, shown once (the old one stops working)
 #   nwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
-#                                 what install.sh runs. In a terminal it asks one thing, the folders to scan (--apps given, or
-#                                 no terminal: not asked); by hand only to choose other settings. Defaults: the folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
+#                                 what install.sh runs, without questions; by hand only to choose other settings. Defaults: the folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
 #   nwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
 #                                 DNS, HTTPS and the web server in front stay yours: it forwards the address to 127.0.0.1:PORT
 #   nwatch folders                        the folders it reads (the apps', shared read-only with NightWatch)
-#   nwatch folders add DIR… | remove DIR… add some, or take some off the list (nothing on the disk changes); restarts it
+#   nwatch add folder DIR… | remove folder DIR…   (or: folders add DIR…, folders remove DIR…) add some, or take some off the list (nothing on the disk changes); restarts it
 #   nwatch folders DIR…                   exactly these instead
 #   nwatch start | stop | logs
 #   nwatch down [WHICH]       take one NightWatch of this server down (asks which, prod or dev…); its data stays
@@ -163,42 +162,6 @@ folder_problem() {
     /|/etc|/usr|/var|/proc|/sys|/dev|/run|/boot|/bin|/sbin|/lib|/tmp) echo "$1: too wide. Give the folder that holds the apps (e.g. /var/www)"; return 0 ;; esac
   return 1
 }
-# curl … | sudo sh, with sudo-rs (the sudo of Ubuntu from 25.10 on): it leaves us in the background of the terminal, where reading
-# it fails (25.10) or stops us for good (26.04). Only then ($1 = 0): our process group to the front, and the one before printed;
-# $1 = that one: put back. The classic sudo brings us to the front by itself at the first read, and must be left to it.
-tty_front() {
-  python3 -c '
-import os, signal, subprocess, sys
-fd = os.open("/dev/tty", os.O_RDWR); old = os.tcgetpgrp(fd); new = int(sys.argv[1])
-if not new:
-    new = os.getpgrp(); lead = os.readlink("/proc/%d/exe" % os.getsid(0))
-    if old == new or not os.path.basename(lead).startswith("sudo"): sys.exit()
-    if b"sudo-rs" not in subprocess.run([lead, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout: sys.exit()
-signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-if old != new: os.tcsetpgrp(fd, new); print(old)' "$1" 2>/dev/null || true
-}
-# setup, in a terminal: the folders it may scan, APPS_IN as proposed; a path adds one, -path takes one off, Enter goes on.
-# Asked on the terminal itself: with curl … | sh, the input is the script.
-ask_folders() {
-  local a d x keep why front
-  title "The folders it may scan (read-only)"
-  front=$(tty_front 0)
-  while :; do
-    echo "    Now: ${B}${APPS_IN[*]:-none}${R}"
-    [ -n "${a:-}" ] || hint "Add one: type its path, e.g. /root/linexa   Take one off: -/home   Go on: Enter"
-    read -e -r -p "  Folder: " a < /dev/tty 2> /dev/tty || { echo ""; break; }
-    a="${a#"${a%%[![:space:]]*}"}"; a="${a%"${a##*[![:space:]]}"}"   # spaces around it
-    [ -n "$a" ] || break
-    d="${a#-}"; [ "$d" = / ] || d="${d%/}"; d="$(readlink -f "$d" 2>/dev/null || echo "$d")"
-    keep=(); for x in "${APPS_IN[@]}"; do [ "$x" = "$d" ] || keep+=("$x"); done
-    if [ "${a#-}" != "$a" ]; then
-      if [ ${#keep[@]} -eq ${#APPS_IN[@]} ]; then warn "$d is not in the list"; else APPS_IN=("${keep[@]}"); ok "$d: not scanned"; fi
-    elif [ ${#keep[@]} -ne ${#APPS_IN[@]} ]; then ok "$d: in the list already"
-    elif why=$(folder_problem "$( [ "${a#/}" = "$a" ] && echo "$a" || echo "$d")"); then warn "$why"
-    else APPS_IN+=("$d"); ok "$d: added"; fi
-  done
-  [ -z "$front" ] || tty_front "$front" >/dev/null
-}
 write_folders() {
   local list=() d why
   for d in "$@"; do
@@ -230,9 +193,9 @@ change_folders() {
   local mode="" a d x real hit now=() keep=(); CHANGED=""
   IFS=, read -r -a now <<< "$(get APPS)"
   for a in "$@"; do
-    case "$a" in add|-a|--add) mode=add; continue ;; remove|rm|-rm|--rm|--remove) mode=rm; continue ;; -*) die "unknown option: $a ($CMD folders add DIR, or remove DIR)" ;; esac
+    case "$a" in add|-a|--add) mode=add; continue ;; remove|rm|-rm|--rm|--remove) mode=rm; continue ;; -*) die "unknown option: $a ($CMD add folder DIR, or remove folder DIR)" ;; esac
     case "$a" in /*) ;; *) die "$a: give the whole path, from / (e.g. /var/www)" ;; esac
-    [ -n "$mode" ] || die "either add / remove, or the whole list: $CMD folders add $a"
+    [ -n "$mode" ] || die "either add / remove, or the whole list: $CMD add folder $a"
     d="${a%/}"; real="$(readlink -f "$a" 2>/dev/null || echo "$d")"; hit=""; keep=()
     for x in "${now[@]}"; do if [ "$x" = "$real" ] || [ "$x" = "$d" ]; then hit=yes; else keep+=("$x"); fi; done
     if [ "$mode" = add ]; then
@@ -242,8 +205,8 @@ change_folders() {
       now=("${keep[@]}"); CHANGED=yes
     fi
   done
-  case "${!#}" in /*) ;; *) die "which folder? $CMD folders ${!#} /var/www" ;; esac
-  [ ${#now[@]} -gt 0 ] || die "that would leave no folder: add another first ($CMD folders add DIR)"
+  case "${!#}" in /*) ;; *) die "which folder? $CMD ${!#} folder /var/www" ;; esac
+  [ ${#now[@]} -gt 0 ] || die "that would leave no folder: add another first ($CMD add folder DIR)"
   NEW_FOLDERS=()
   for x in "${now[@]}"; do   # one read until now, since deleted from the disk: off the list, or it would block every change
     if [ ! -d "$x" ] && [[ ",$(get APPS)," == *",$x,"* ]]; then warn "$x is not on this server any more: taken off the list"; CHANGED=yes
@@ -260,6 +223,9 @@ banner() {
   local night watch i G D ver
   # the version installed (.env; update changes it), else that of the files here (before setup)
   ver=$( { [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true); ver="${ver:-${APP_VERSION:-}}"
+  # a dev install: the build that runs, when one does
+  if [ "$ver" = dev ]; then
+    ver=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(cid nightwatch 2>/dev/null)" 2>/dev/null | sed -n 's/^PH_VERSION=//p'); ver="${ver:-dev build}"; fi
   if [ "$(tput colors 2>/dev/null || echo 8)" -ge 256 ]; then G=$'\e[1;38;5;46m'; D=$'\e[38;5;245m'; else G=$'\e[1;32m'; D=$'\e[2m'; fi
   if [ "$(tput cols 2>/dev/null || echo 80)" -lt 60 ]; then
     [ -z "$ver" ] || ver="Version $ver"
@@ -283,7 +249,6 @@ ART
   echo ""
   for i in "${!night[@]}"; do printf '  %s%-26s%s%s\n' "$G" "${night[$i]}" "${watch[$i]:-}" "$R"; done
   printf '  %sby SentriXa  ·  keeps watch over your server'"'"'s software%s\n' "$D" "$R"
-  # on its own line; not known yet at setup, which says it right after
   [ -z "$ver" ] || printf '\n  %sNightWatch %s%s\n' "$B" "$ver" "$R"
   echo ""
 }
@@ -418,7 +383,8 @@ login_box() {
   box "$GRN" "${B}NightWatch dashboard${R}" "" \
       "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
       "${DIM}Shown once: write it down. A new one: sudo $CMD password${R}"
-  hint "At the first sign-in: where the alerts go, then the first scan. The folders it reads: sudo $CMD folders"
+  hint "At the first sign-in: where the alerts go, then the first scan."
+  hint "Another folder to scan: sudo $CMD add folder /path/to/apps"
 }
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
@@ -452,8 +418,8 @@ show_help() {
   sec "Settings"
   row "address DOMAIN"    "the address you open it at; none: this machine only"
   row "folders"           "the folders with your apps it reads, read-only"
-  row "folders add DIR"   "add one (or -a)"
-  row "folders remove DIR" "take one off the list (or -rm); your files stay"
+  row "add folder DIR"    "add one"
+  row "remove folder DIR" "take one off the list; your files stay"
   row "setup [OPTIONS]"   "what the install runs: --apps --port --login --address --channel dev"
   sec "Several on one server (prod, dev)"
   row "down [WHICH]"      "take one down; its data stays"
@@ -464,20 +430,25 @@ show_help() {
   echo ""
 }
 
+# add folder DIR…, remove folder DIR…: folders add DIR…, folders remove DIR… (never the removal of an install)
+case "${1:-} ${2:-}" in
+  "add folder"|"add folders"|"remove folder"|"remove folders") ACT="$1"; shift 2; set -- folders "$ACT" "$@" ;;
+  "add "*) die "add what? $CMD add folder /path/to/apps" ;;
+esac
 case "${1:-help}" in
   setup)
-    banner
-    title "Setting up NightWatch ($NAME) in $PWD"
-    [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "downloaded and checked against SHA256SUMS; the command: $CMD"
-    need_docker
     shift; URL=""; LOGIN=""; PORT=""; CHANNEL=stable; APPS_IN=()
     while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --login|--email) LOGIN="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
     [ -f .env ] && die ".env exists already: this NightWatch is set up ($CMD start)"
     case "$CHANNEL" in stable|dev) ;; *) die "--channel stable (the releases, the default) or dev (the dev builds)" ;; esac
-    # the app's newest version, on its registry now (this command's own number, VERSION, is another one)
+    # the app's newest version, on its registry now (this command's own number, VERSION, is another one): first, for the banner
     if [ "$CHANNEL" = dev ]; then APP_VERSION=dev
-    else APP_VERSION=$(app_latest "${NIGHTWATCH_IMAGE:-ghcr.io/linexa-eu/nightwatch}") && ok "NightWatch $APP_VERSION, the newest" \
-      || { APP_VERSION=latest; warn "could not read the versions on the registry: the image tagged latest is taken"; }; fi
+    else APP_VERSION=$(app_latest "${NIGHTWATCH_IMAGE:-ghcr.io/linexa-eu/nightwatch}") || APP_VERSION=latest; fi
+    banner
+    title "Setting up NightWatch ($NAME) in $PWD"
+    [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "downloaded and checked against SHA256SUMS; the command: $CMD"
+    [ "$APP_VERSION" != latest ] || warn "could not read the versions on the registry: the image tagged latest is taken"
+    need_docker
     # every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
     # program, or another NightWatch on this server, on a given port: said now rather than at start
     in_use() { command -v ss >/dev/null && ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
@@ -491,9 +462,7 @@ case "${1:-help}" in
     fi
     # the folders where apps usually are, those that exist here (read-only): what it scans. Only `folders` changes them
     # (the dashboard does not)
-    [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$(readlink -f "$d")"); done; FOLDERS_OPTIONAL=1
-      # the one question, when someone is there to answer (a terminal that opens: not ansible, not cron)
-      if [ -t 1 ] && { : < /dev/tty; } 2>/dev/null; then ask_folders; echo ""; fi; }
+    [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$(readlink -f "$d")"); done; FOLDERS_OPTIONAL=1; }
     # the first account: by default none here; at the first start, `start` asks the app for a password for admin and shows it
     # once. With --login: that login, its password made here, shown once, and blanked from .env once the account exists.
     # (--email: the old name of --login.)
@@ -576,7 +545,7 @@ EOF
       IFS=, read -r -a list <<< "$(get APPS)"
       for d in "${list[@]}"; do if [ -d "$d" ]; then ok "$d"; else warn "$d (not on this server any more)"; fi; done
       [ ${#list[@]} -gt 0 ] || warn "none: only the system is scanned"
-      hint "Add one: sudo $CMD folders add DIR"; hint "Take one off the list: sudo $CMD folders remove DIR"; exit 0
+      hint "Add one: sudo $CMD add folder DIR"; hint "Take one off the list: sudo $CMD remove folder DIR"; exit 0
     fi
     case "$1 $*" in
       add\ *|remove\ *|rm\ *|*" -"*) change_folders "$@"; [ -n "$CHANGED" ] || { hint "nothing changed"; exit 0; }; write_folders "${NEW_FOLDERS[@]}" ;;

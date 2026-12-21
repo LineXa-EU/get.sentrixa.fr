@@ -12,19 +12,10 @@ curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
 ```
 
 It downloads `docker-compose.yml` and `nightwatch` into `/opt/nightwatch` (checked against `SHA256SUMS`), makes the command
-`nwatch` (also `nightwatch`, its long name, the only one when the server has another program called `nwatch`), then asks one thing, the folders it may scan (read-only):
+`nwatch` (also `nightwatch`, its long name, the only one when the server has another program called `nwatch`). It asks nothing:
+it scans, read-only, those of `/var/www`, `/srv`, `/opt` and `/home` that exist. Another one: `sudo nwatch add folder /root/linexa`.
 
-```
-  ▸ The folders it may scan (read-only)
-    Now: /var/www /srv /opt /home
-    Add one: type its path, e.g. /root/linexa   Take one off: -/home   Go on: Enter
-  Folder: /root/linexa
-```
-
-Proposed: those of `/var/www`, `/srv`, `/opt`, `/home` that exist. Not asked with `--apps` (below), or without a terminal
-(a script, Ansible): the proposed ones are taken. Later: `sudo nwatch folders`.
-
-Then it writes `.env` (mode 600) with secrets made on this machine, picks the first free port from 8094, starts NightWatch,
+It writes `.env` (mode 600) with secrets made on this machine, picks the first free port from 8094, starts NightWatch,
 and shows once:
 
 ```
@@ -96,13 +87,13 @@ Only what `nwatch folders` shares with it, read-only (`docker-compose.override.y
 package records (`/var/lib/dpkg`, `/var/lib/apt/lists`), `/etc/os-release`, `/etc/hostname` and the global npm tools. Not the
 rest of the disk. Programs installed without a package (nvm, by hand, snap) are not seen. It scans every folder shared.
 
-Folders are not chosen in the dashboard, but at install. To change
+Folders are not chosen in the dashboard, but on the server. To change
 them, on the server (it restarts NightWatch; your files are never touched):
 
 ```bash
-sudo nwatch folders                     # the list
-sudo nwatch folders add /srv/other      # add one (or -a)
-sudo nwatch folders remove /home        # take one off the list (or -rm)
+sudo nwatch folders                 # the list
+sudo nwatch add folder /srv/other   # add one
+sudo nwatch remove folder /home     # take one off the list
 ```
 
 `sudo nwatch folders /var/www /srv/other` replaces the whole list.
@@ -145,13 +136,13 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
    cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try
    ```
 
-2. Install it as an owner would; it asks for the folders to scan, and ends with the address, the login and the password:
+2. Install it as an owner would; it ends with the address, the login and the password:
 
    ```bash
    curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh
    ```
 
-3. Use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
+3. Add your folder, `sudo nwatch-test add folder /root/linexa`, then use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
    `help`.
 
 4. An update: change something, commit, then:

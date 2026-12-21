@@ -37,13 +37,13 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
    cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try
    ```
 
-2. Install it as an owner would; it asks for the folders to scan, and ends with the address, the login and the password:
+2. Install it as an owner would; it ends with the address, the login and the password:
 
    ```bash
    curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh
    ```
 
-3. Use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
+3. Add your folder, `sudo nwatch-test add folder /root/linexa`, then use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
    `help`.
 
 4. An update: change something, commit, then:

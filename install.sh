@@ -1,7 +1,7 @@
 #!/bin/sh
-# NightWatch on this server, in one command: it downloads two files (docker-compose.yml, nightwatch) into
-# /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here; it asks
-# which folders to scan, read-only: the usual app folders proposed; the first free port from 8094) and starts it, then shows the dashboard's address and its login, once.
+# NightWatch on this server, in one command, with no questions: it downloads two files (docker-compose.yml, nightwatch) into
+# /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here, the usual
+# app folders read-only: others with nwatch add folder; the first free port from 8094) and starts it, then shows the dashboard's address and its login, once.
 # Where the alerts go is chosen in the dashboard at the first sign-in; the folders, with: nightwatch folders
 # The command's short name is `nwatch` (nightwatch-<x>: nwatch-<x>), the one shown.
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
@@ -40,8 +40,7 @@ chmod 755 nightwatch
 if [ -n "$NAME" ]; then
   ln -sfn "$DIR/nightwatch" "/usr/local/bin/$NAME" 2>/dev/null || { echo "  ! could not make /usr/local/bin/$NAME (run as root): use $DIR/nightwatch"; CMD="$DIR/nightwatch"; }
 else echo "  ! no free command name (nightwatch, nightwatch-$BASE): use $DIR/nightwatch"; fi
-# set up and started. Their input is not this script's (`curl … | sh` reads the script from stdin): setup asks for the folders on
-# the terminal itself, and asks nothing without one or with --apps.
+# set up and started. Their input is not this script's (`curl … | sh` reads the script from stdin): setup asks nothing.
 case "$BASE" in *-dev) case " $* " in *" --channel "*) ;; *) set -- "$@" --channel dev ;; esac ;; esac
 NIGHTWATCH_FROM_INSTALL=1 ./nightwatch setup "$@" < /dev/null || die "setup stopped (see above): fix it, remove $DIR/.env if it was written, then run this again"
 ./nightwatch start < /dev/null || die "it did not start (see above). Then: $CMD start"
