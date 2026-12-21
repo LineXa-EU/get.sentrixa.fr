@@ -81,7 +81,7 @@ cmd_new() {
 }
 
 cmd_publish() {
-  local EMAIL=noreply@sentrixa.fr TMP VERSION IMAGE EMBEDDED PUB BAD
+  local EMAIL=noreply@sentrixa.fr VERSION IMAGE EMBEDDED PUB BAD   # TMP: global, for the EXIT trap
   [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
   # 1. what is committed: the release as signed (an edit committed after it, without a new release, is refused here)
