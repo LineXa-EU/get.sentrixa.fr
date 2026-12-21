@@ -332,7 +332,7 @@ show_help() {
   row "start"             "start it (the first time: shows the login, once)"
   row "stop"              "stop it; the data stays"
   row "logs"              "follow its log"
-  row "password"          "a new one-time password, shown once"
+  row "password"          "change or recover the password: a new one-time one, shown once"
   sec "Updates and backups"
   row "update [VERSION]"  "the newest release, signed and checked; goes back by itself if it fails"
   row "backup"            "the database into ./backups (the last 14 are kept)"
@@ -443,7 +443,7 @@ EOF
     else
       echo ""
       box "$GRN" "${B}NightWatch is running${R}" "" "  Open  ${B}$(dashboard_url)${R}"
-      hint "Forgot the password? $CMD password gives a new one."
+      hint "Forgot or want to change the password? $CMD password gives a new one-time one."
     fi
     ;;
   address) need_env; shift; [ $# -gt 0 ] || die "$CMD address nightwatch.example.fr   (or: none)"

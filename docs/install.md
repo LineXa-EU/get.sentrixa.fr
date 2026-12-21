@@ -22,8 +22,11 @@ and shows once:
 ```
 
 At the first sign-in you choose your password (the shown one then stops working), then the folders to scan and where the
-alerts go. The login stays `admin`; you can change it later in Settings. No e-mail is needed to sign in. The password is written nowhere: lost before that, `sudo nightwatch password` gives a new one (also later, to
-reset the owner's password).
+alerts go. The login stays `admin` (no e-mail is needed to sign in). The password is written nowhere.
+
+Logins and passwords are not managed in the dashboard. To change or recover the password, on the server:
+`sudo nightwatch password` gives a new one-time password, shown once (the old one stops working); at the next sign-in you
+choose your own again. Another login than `admin`: `--login` at install (below).
 
 Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps --port 8097 --login ops`
 (`--login`: another login than `admin`; its one-time password is shown once and leaves `.env` at the first start).
