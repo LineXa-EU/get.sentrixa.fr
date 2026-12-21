@@ -133,7 +133,7 @@ cmd_try() {
     local v; v=$(bump "$W/repo/VERSION")
     docker tag "$(cat "$W/image")" "$NIGHTWATCH_REGISTRY:$v"
     docker push -q "$NIGHTWATCH_REGISTRY:$v" >/dev/null || die "could not push to the local registry"
-    (cd "$W/repo" && NIGHTWATCH_NEW_HISTORY="${1:-}" scripts/release.sh new "$v" --notes "Local try $v" >/dev/null) \
+    (cd "$W/repo" && NIGHTWATCH_NEW_HISTORY="${1:+quiet}" scripts/release.sh new "$v" --notes "Local try $v" >/dev/null) \
       || die "the release of $v was refused (run scripts/release.sh new $v --notes x in $W/repo to see why)"
     mkdir -p "$W/get"
     for f in "${OUT[@]}"; do install -m 644 "$W/repo/$f" "$W/get/$f"; done

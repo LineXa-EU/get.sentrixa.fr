@@ -81,7 +81,7 @@ function cmdSign(o) {
   if (fs.existsSync(local)) {
     try { versions = verify(readJson(local), pub).versions; } catch (e) {
       if (!process.env.NIGHTWATCH_NEW_HISTORY) throw new Error(`the releases published before can't be read (${e.message}): NIGHTWATCH_NEW_HISTORY=1 starts the list again`);
-      console.warn(`  ! the releases published before can't be read (${e.message}): the list starts again`);
+      if (process.env.NIGHTWATCH_NEW_HISTORY !== "quiet") console.warn(`  ! the releases published before can't be read (${e.message}): the list starts again`);
     }
   }
   if (versions.some((v) => cmp(v.version, o.version) >= 0)) throw new Error(`${o.version} is not newer than what is published (${versions[0].version})`);
