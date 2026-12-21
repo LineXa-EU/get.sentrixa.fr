@@ -73,7 +73,7 @@ Keep it reachable only from your network or VPN if you can: the dashboard lists 
 ## Two on one server: prod and dev
 
 Each install is named after its folder: `/opt/nightwatch` is `nightwatch`, `/opt/nightwatch-dev` is `nightwatch-dev` (its
-command, containers and database). A folder ending in `-dev` follows the dev builds (the image tag `dev`, pushed by the
+command, for short `nwatch` and `nwatch-dev`, its containers and database). A folder ending in `-dev` follows the dev builds (the image tag `dev`, pushed by the
 dashboard project) instead of the releases, from port 8096:
 
 ```bash
