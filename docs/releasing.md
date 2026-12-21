@@ -71,6 +71,15 @@ Off (back to the image the install runs): `scripts/release.sh try live stop`. St
 of NightWatch, except the screens' watcher: `try live` again starts it. A new npm package in the dashboard: `try
 dashboard` (builds its image and runs it); a new migration: `sudo nightwatch-local start` (it runs them at start).
 
+The folders the test install reads (it restarts after a change; your files are never touched), then **Scan now** in the
+dashboard:
+
+```bash
+sudo nightwatch-local folders                  # the list
+sudo nightwatch-local folders add /folder      # add one (or -a)
+sudo nightwatch-local folders remove /folder   # take one off the list (or -rm)
+```
+
 A change here (the command, install.sh, the compose file), or to test an update: a local release, then the update, no
 reinstall either (also after a `try stop`: the test key and the version count are kept on this machine):
 
