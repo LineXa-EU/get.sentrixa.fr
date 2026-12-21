@@ -1,9 +1,12 @@
 #!/bin/sh
-# NightWatch: get it on this server. It downloads two files (docker-compose.yml, nightwatch) into /opt/nightwatch, makes the command
-# `nightwatch` (a link in /usr/local/bin) and stops: nothing starts, nothing is read, until you run nightwatch setup.
+# NightWatch on this server, in one command, with no questions: it downloads two files (docker-compose.yml, nightwatch) into
+# /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here, the usual app
+# folders read-only, the first free port from 8094) and starts it, then shows the dashboard's address and a one-time login, once.
+# The e-mail, the password, the folders to scan and the alerts are set in the dashboard at the first sign-in.
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
+#   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh -s -- --port 8097 --apps /srv/apps     setup's options (nightwatch help)
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-dev sh     a second one, side by side:
-#        its command is named after its folder (nightwatch-dev); then: nightwatch-dev setup … --channel dev
+#        its command is named after its folder (nightwatch-dev), and a folder ending in -dev follows the dev builds
 # The command is `nightwatch`, wherever the folder is, except for a folder named nightwatch-<x> (its command: nightwatch-<x>), and
 # except when `nightwatch` is another install's already (then: nightwatch-<the folder's name>).
 set -eu
@@ -13,6 +16,7 @@ die() { echo "  x $*" >&2; exit 1; }
 command -v curl >/dev/null || die "curl is needed"
 command -v sha256sum >/dev/null || die "sha256sum is needed"
 command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "Docker with the compose plugin is needed first: https://docs.docker.com/engine/install/"
+docker info >/dev/null 2>&1 || die "Docker does not answer to this user: run it with sudo (curl … | sudo sh)"
 mkdir -p "$DIR" && cd "$DIR" && DIR=$(pwd -P)
 # the command's name: nightwatch; a folder named nightwatch-<x> gives nightwatch-<x> (/opt/nightwatch-dev -> nightwatch-dev)
 BASE=$(basename "$DIR" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-')
@@ -21,7 +25,7 @@ free() { [ ! -e "/usr/local/bin/$1" ] && [ ! -L "/usr/local/bin/$1" ] || [ "$(re
 # taken by another program or another NightWatch: the folder's name after nightwatch- (/var/www/watch -> nightwatch-watch)
 free "$NAME" || { NAME="nightwatch-${BASE#nightwatch-}"; free "$NAME" || NAME=""; }
 CMD="${NAME:-$DIR/nightwatch}"
-[ -f .env ] && { echo "  NightWatch is installed here already ($DIR): $CMD update"; exit 0; }
+[ -f .env ] && { echo "  NightWatch is installed here already ($DIR): $CMD status, $CMD start, $CMD update"; exit 0; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 for f in docker-compose.yml nightwatch VERSION SHA256SUMS; do curl -fsSL "$GET/$f" -o "$TMP/$f" || die "could not download $GET/$f"; done
 (cd "$TMP" && grep -E ' (docker-compose.yml|nightwatch|VERSION)$' SHA256SUMS | sha256sum -c --quiet -) || die "the files do not match their checksums: nothing installed"
@@ -31,7 +35,8 @@ chmod 755 nightwatch
 if [ -n "$NAME" ]; then
   ln -sfn "$DIR/nightwatch" "/usr/local/bin/$NAME" 2>/dev/null || { echo "  ! could not make /usr/local/bin/$NAME (run as root): use $DIR/nightwatch"; CMD="$DIR/nightwatch"; }
 else echo "  ! no free command name (nightwatch, nightwatch-$BASE): use $DIR/nightwatch"; fi
-echo "  NightWatch $(cat VERSION) is in $DIR. Next:"
-case "$BASE" in *-dev) CH=" --channel dev" ;; *) CH="" ;; esac
-echo "    $CMD setup --apps /var/www --address nightwatch.example.fr --email you@example.fr$CH"
-echo "    $CMD start"
+echo "  NightWatch $(cat VERSION) is in $DIR"
+# set up and started, without questions. Their input is not this script's: `curl … | sh` reads the script from stdin.
+case "$BASE" in *-dev) case " $* " in *" --channel "*) ;; *) set -- "$@" --channel dev ;; esac ;; esac
+./nightwatch setup "$@" < /dev/null || die "setup stopped (see above): fix it, remove $DIR/.env if it was written, then run this again"
+./nightwatch start < /dev/null || die "it did not start (see above). Then: $CMD start"

@@ -1,6 +1,10 @@
 #!/bin/bash
 # NightWatch, self-hosted: the one command to run it. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
-#   nightwatch setup --apps /var/www --address nightwatch.example.fr [--email you@example.fr] [--port 8094] [--channel dev]
+#   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
+#   nightwatch password           a new one-time password for the first account, shown once (the old one stops working)
+#   nightwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--email you@example.fr] [--port 8094] [--channel dev]
+#                                 what install.sh runs, without questions; by hand only to choose other settings. Defaults: the
+#                                 folders /var/www /srv /opt /home that exist, the first free port from 8094, a one-time login.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
 #   nightwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
@@ -95,7 +99,7 @@ write_folders() {
     case "$d" in /|/etc|/usr|/var|/proc|/sys|/dev|/run|/boot|/bin|/sbin|/lib|/tmp) die "$d: too wide. Give the folder that holds the apps (e.g. /var/www)" ;; esac
     list+=("$d")
   done
-  [ ${#list[@]} -gt 0 ] || die "give at least one folder: $CMD folders /var/www"
+  [ ${#list[@]} -gt 0 ] || [ -n "${FOLDERS_OPTIONAL:-}" ] || die "give at least one folder: $CMD folders /var/www"
   {
     echo "# Written by $CMD folders: what NightWatch reads of this server, read-only. Do not edit: run $CMD folders again."
     echo "services:"
@@ -107,7 +111,8 @@ write_folders() {
     done
   } > docker-compose.override.yml
   put APPS "$(IFS=,; echo "${list[*]}")"
-  ok "NightWatch reads: ${list[*]} (and the system's package records), read-only"
+  if [ ${#list[@]} -gt 0 ]; then ok "NightWatch reads: ${list[*]} (and the system's package records), read-only"
+  else warn "no app folder here yet (none of /var/www /srv /opt /home): only the system is scanned. Later: $CMD folders /path/to/apps"; fi
   for d in "${list[@]}"; do [ "$(stat -c %u "$d")" = 0 ] && [ "$(stat -c %a "$d" | cut -c3)" -lt 5 ] && warn "$d is closed to other users: NightWatch (user 1000 in its container) may not read it"; done
   return 0
 }
@@ -208,6 +213,24 @@ backup() {
   echo "$f"
 }
 
+# a new one-time password for the first owner, from the app (it makes the account "admin" when there is none, and ends the
+# owner's sessions): shown once here, kept nowhere but as its hash. At the next sign-in, the owner sets an e-mail and a password
+# of their own.
+login_box() {
+  local out l p
+  out=$(dc exec -T nightwatch node server/src/account.js reset < /dev/null 2>&1) || {
+    case "$out" in *"Cannot find module"*) warn "this NightWatch image has no one-time login (an image from before 0.4.2): $CMD update first" ;;
+                   *) warn "the app gave no new password: $(echo "$out" | tail -1)" ;; esac
+    return 1; }
+  l=$(sed -n 's/^login: //p' <<<"$out" | tail -1); p=$(sed -n 's/^password: //p' <<<"$out" | tail -1)
+  [ -n "$l" ] && [ -n "$p" ] || { warn "the app gave no new password"; return 1; }
+  echo ""
+  echo "  ${B}NightWatch dashboard:${R} http://127.0.0.1:$(get PORT)"
+  echo "  ${B}login:${R} $l   ${B}password:${R} $p   (shown once: write it down)"
+  echo "  At the first sign-in you set your own e-mail and password, then the folders to scan and the alerts."
+  echo ""
+}
+
 restore() {
   local f="${1:-}"; [ -f "$f" ] || die "no such backup: $f"
   need_env
@@ -225,18 +248,22 @@ case "${1:-help}" in
     while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --email) EMAIL="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
     [ -f .env ] && die ".env exists already: this NightWatch is set up ($CMD start)"
     case "$CHANNEL" in stable|dev) ;; *) die "--channel stable (the releases, the default) or dev (the dev builds)" ;; esac
-    [ "$CHANNEL" = dev ] && PORT="${PORT:-8096}"; PORT="${PORT:-8094}"
-    [[ "$PORT" =~ ^[0-9]+$ ]] || die "--port: a number (e.g. 8094)"
-    # another program, or another NightWatch on this server, already on that port: say so now rather than at start
-    if command -v ss >/dev/null && ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then die "port $PORT is in use on this server: choose another (--port 8097)"; fi
-    if [ -t 0 ]; then
-      [ -n "$URL" ] || read -rp "  The address you will open it at (e.g. nightwatch.example.fr; empty: this machine only): " URL
-      [ -n "$EMAIL" ] || read -rp "  Your e-mail (the first account): " EMAIL
-      [ ${#APPS_IN[@]} -gt 0 ] || { read -rp "  Where are your apps? (e.g. /var/www): " A; [ -n "$A" ] && APPS_IN+=("$A"); }
+    # no questions: every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
+    # program, or another NightWatch on this server, on a given port: said now rather than at start
+    in_use() { command -v ss >/dev/null && ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
+    if [ -n "$PORT" ]; then
+      [[ "$PORT" =~ ^[0-9]+$ ]] || die "--port: a number (e.g. 8094)"
+      in_use "$PORT" && die "port $PORT is in use on this server: choose another (--port 8097)"
+    else
+      PORT=$([ "$CHANNEL" = dev ] && echo 8096 || echo 8094)
+      for _ in $(seq 20); do in_use "$PORT" || break; PORT=$((PORT + 1)); done
+      in_use "$PORT" && die "no free port from 8094: choose one (--port 8150)"
     fi
-    [ ${#APPS_IN[@]} -gt 0 ] || die "where are your apps? --apps /var/www"
-    [ -n "$EMAIL" ] || die "an e-mail is needed for the first account (--email)"
-    PASS=$(secret 15)
+    # the folders where apps usually are, those that exist here (read-only); the owner narrows them in the dashboard
+    [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$d"); done; FOLDERS_OPTIONAL=1; }
+    # the first account: by default none here; at the first start, `start` asks the app for a one-time login (admin) and shows
+    # it once. With --email: that account, its password made here, shown once, and blanked from .env once the account exists.
+    PASS=""; [ -n "$EMAIL" ] && PASS=$(secret 18)
     ( umask 077; cat > .env <<EOF
 # NightWatch settings and secrets. Keep this file private (and in your backups of this folder).
 # stable: the signed releases (update: the newest one); dev: the dev builds, image tag dev (update: the newest dev build)
@@ -249,8 +276,11 @@ PUBLIC_URL=
 # the daily scan: at this time, in this time zone
 SCAN_AT=04:00
 TZ=$(host_tz)
+# the first account: only with setup --email; the password is blanked once the account exists (the dashboard keeps its hash)
 ADMIN_EMAIL=$EMAIL
 ADMIN_PASSWORD=$PASS
+# yes until the first start has shown the one-time login
+FIRST_LOGIN=$([ -n "$EMAIL" ] && echo no || echo yes)
 DB_PASSWORD=$(secret 24)
 DB_ROOT_PASSWORD=$(secret 24)
 SECRET_KEY=$(secret 32)
@@ -267,9 +297,11 @@ EOF
     write_folders "${APPS_IN[@]}"
     set_address "$URL"
     [ "$CHANNEL" = dev ] && ok "channel dev: the dev builds (image tag dev), not the releases"
-    echo ""
-    echo "  First account: ${B}$EMAIL${R}, password: ${B}$PASS${R}  (change it after signing in)"
-    echo "  Next: $CMD start"
+    if [ -n "$EMAIL" ]; then
+      echo ""
+      echo "  First account: ${B}$EMAIL${R}, password: ${B}$PASS${R}  (shown once: write it down; change it after signing in)"
+    fi
+    echo "  Next: $CMD start$([ -z "$EMAIL" ] && echo "   (it shows the login, once)")"
     ;;
   start)
     need_docker; need_env
@@ -278,7 +310,17 @@ EOF
     echo "  starting (the first time, MySQL takes a minute)…"
     wait_healthy || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
     ok "NightWatch ($NAME$([ "$(get CHANNEL)" = dev ] && echo ", dev builds")) is running on this machine: http://127.0.0.1:$(get PORT)"
-    echo "    open it and sign in as $(get ADMIN_EMAIL) (the password: in .env, ADMIN_PASSWORD); the first time, a short wizard does the rest"
+    # setup --email: the app made the account from .env before it answered; the password leaves .env (the app keeps its hash)
+    if [ -n "$(get ADMIN_PASSWORD)" ]; then
+      dc logs nightwatch 2>/dev/null | grep -q '\[auth\] first account made' \
+        || warn "this database had an account already: its own password stands, not the one setup showed (forgot it? $CMD password)"
+      put ADMIN_PASSWORD ""; ok "the first password is no longer in .env"
+    fi
+    if [ "$(get FIRST_LOGIN)" = yes ]; then
+      login_box && put FIRST_LOGIN no || warn "no login shown: $CMD password, once it runs a NightWatch from 0.4.2 on"
+    else
+      echo "    open it and sign in; forgot the password? $CMD password gives a new one"
+    fi
     U=$(get PUBLIC_URL)
     if [ -n "$U" ]; then
       if curl -fsS -o /dev/null --max-time 5 "$U/healthz" 2>/dev/null; then ok "and at ${B}$U${R}"
@@ -290,6 +332,11 @@ EOF
     if [ -n "$(cid nightwatch)" ]; then dc up -d nightwatch >/dev/null 2>&1; wait_healthy && ok "restarted"; fi ;;
   folders) need_env; shift; write_folders "$@"; if [ -n "$(cid nightwatch)" ]; then dc up -d nightwatch >/dev/null 2>&1; wait_healthy && ok "restarted: it scans them now (Scan now in the dashboard)"; fi ;;
   stop) need_env; dc stop; ok "stopped (the data stays)" ;;
+  password)
+    need_docker; need_env
+    [ -n "$(cid nightwatch)" ] || die "NightWatch is not running: $CMD start"
+    login_box || die "no new password: see above"
+    ;;
   status) need_docker; banner; installs ;;
   down|remove)
     # down: take one NightWatch of this server down (its containers stop and go); its folder, settings and database stay, and
@@ -414,6 +461,6 @@ EOF
     wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
                  || die "the previous version does not start either: $CMD logs"
     ;;
-  help|-h|--help) banner; sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) banner; sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 ($CMD help)" ;;
 esac

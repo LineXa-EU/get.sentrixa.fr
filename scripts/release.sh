@@ -45,6 +45,12 @@ INSECURE=""; case "$REPO" in localhost[:/]*|127.0.0.1[:/]*) INSECURE=--insecure 
 docker manifest inspect $INSECURE "$REPO:$VERSION" >/dev/null 2>&1 \
   || die "no image $REPO:$VERSION: release the dashboard first (SentriXaBackend), or check the name (docker manifest inspect $REPO:$VERSION)"
 ok "image $REPO:$VERSION exists"
+# what the nightwatch command runs in it: the one-time login (nightwatch password, the first start), from SentriXaBackend c5bd1c0
+C=$(docker create "$REPO:$VERSION" 2>/dev/null) || die "could not pull $REPO:$VERSION to look inside it"
+docker cp "$C:/app/server/src/account.js" - >/dev/null 2>&1 && HAS=1 || HAS=""
+docker rm "$C" >/dev/null 2>&1 || true
+[ -n "$HAS" ] || die "$REPO:$VERSION has no /app/server/src/account.js (the one-time login): a dashboard release from SentriXaBackend c5bd1c0 on is needed"
+ok "it has the one-time login the command uses (/app/server/src/account.js)"
 
 # from here on the root files change: put them back as committed if anything fails
 trap 'echo "  ✗ stopped: the release files are put back as they were" >&2; git checkout -q HEAD -- "${OUT[@]}" 2>/dev/null || true' ERR

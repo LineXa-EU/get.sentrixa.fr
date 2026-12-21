@@ -5,7 +5,7 @@
 # signing key; a local registry (127.0.0.1:5000) with a tiny image tagged 0.4.2 and 0.4.3; and linexa-infra's
 # linexa-signed-pull (read, not changed) publishing into a temp "live" folder, as get.sentrixa.fr's server does. Then:
 #   0. the release published now (origin/main), checked with the real public key, goes live
-#   1. a release whose image does not exist is refused
+#   1. a release whose image does not exist, or lacks the one-time login the command uses, is refused
 #   2. 0.4.2 (with a new key: its list of versions starts again), publish.sh, the pull: live
 #   3. 0.4.3: publish, pull: live, and its list keeps 0.4.2; the released nightwatch carries the key and checks the release itself
 #   4. a tampered file: publish.sh refuses it; pushed anyway, the pull refuses it and the live files stay
@@ -19,7 +19,7 @@ T=$(mktemp -d /tmp/nightwatch-rehearsal.XXXXXX)
 REG=nightwatch-rehearsal-registry
 cleanup() {
   docker rm -f "$REG" >/dev/null 2>&1 || true
-  docker rmi localhost:5000/nightwatch:0.4.2 localhost:5000/nightwatch:0.4.3 >/dev/null 2>&1 || true
+  docker rmi localhost:5000/nightwatch:0.4.2 localhost:5000/nightwatch:0.4.3 localhost:5000/nightwatch:0.4.8 >/dev/null 2>&1 || true
   rm -rf "$T"
 }
 trap cleanup EXIT
@@ -42,9 +42,12 @@ git clone -q "$SRC" "$T/work"; W="$T/work"
 git -C "$W" remote set-url origin "file://$T/origin.git"; git -C "$W" fetch -q origin
 docker rm -f "$REG" >/dev/null 2>&1 || true
 docker run -d --name "$REG" -p 127.0.0.1:5000:5000 registry:2 >/dev/null
-mkdir "$T/img"; echo rehearsal > "$T/img/f"; printf 'FROM scratch\nCOPY f /f\n' > "$T/img/Dockerfile"
+# a tiny image with what the command needs in it (the one-time login), and an older one without it
+mkdir -p "$T/img/app/server/src" "$T/old"; echo rehearsal > "$T/img/app/server/src/account.js"; echo old > "$T/old/f"
+printf 'FROM scratch\nCOPY app /app\nCMD ["/none"]\n' > "$T/img/Dockerfile"; printf 'FROM scratch\nCOPY f /f\nCMD ["/none"]\n' > "$T/old/Dockerfile"
 for i in $(seq 20); do curl -fs http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 0.5; done
 for v in 0.4.2 0.4.3; do docker build -q -t "localhost:5000/nightwatch:$v" "$T/img" >/dev/null; docker push -q "localhost:5000/nightwatch:$v" >/dev/null; done
+docker build -q -t localhost:5000/nightwatch:0.4.8 "$T/old" >/dev/null; docker push -q localhost:5000/nightwatch:0.4.8 >/dev/null
 pass "ready in $T"
 
 step "0. what is published now goes live, checked with the real key"
@@ -59,6 +62,8 @@ pass "key made, release-key.pem committed in the clone"
 step "1. a release without its image is refused"
 if (cd "$W" && scripts/release.sh 0.4.9 --notes "no image"); then fail "released without an image"; fi
 [ -z "$(git -C "$W" status --porcelain)" ] && pass "refused, nothing changed" || fail "files changed"
+if (cd "$W" && scripts/release.sh 0.4.8 --notes "an image without the one-time login"); then fail "released an image the command cannot use"; fi
+[ -z "$(git -C "$W" status --porcelain)" ] && pass "an image without the one-time login: refused, nothing changed" || fail "files changed"
 
 step "2. 0.4.2: release, publish, pull"
 (cd "$W" && NIGHTWATCH_NEW_HISTORY=1 scripts/release.sh 0.4.2 --notes "Rehearsal 0.4.2")

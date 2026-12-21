@@ -3,7 +3,9 @@
 # what is committed here, released for real (scripts/release.sh, in a clone) but signed with a throwaway key (the command
 # carries it, the app needs none), its image in a local registry, served at http://127.0.0.1:8099 instead of get.sentrixa.fr.
 #   scripts/try-local.sh [--image IMAGE]   release A (VERSION + 0.0.1) of what is committed, served. IMAGE: the app to run
-#                                          (default ghcr.io/linexa-eu/nightwatch:dev, the newest dev build), re-tagged A
+#                                          (default ghcr.io/linexa-eu/nightwatch:dev, the newest dev build), re-tagged A.
+#                                          It must have the one-time login (SentriXaBackend c5bd1c0 on); one built here:
+#                                          docker build -t nightwatch-local:app /root/linexa/SentriXaBackend, then --image nightwatch-local:app
 #   scripts/try-local.sh next              release B (one more), served in A's place: then test `nightwatch-local update`
 #   scripts/try-local.sh stop              stop serving, remove the registry, its images and the work folder
 # Then, as the script says: install, setup, start, status, down, update, remove. The install is yours to remove
@@ -65,11 +67,12 @@ case "${1:-}" in
     release 1; serve
     cat <<EOF
 
-  Now, as a server owner (it is served in the background until scripts/try-local.sh stop):
+  Now, as a server owner (it is served in the background until scripts/try-local.sh stop), one command: it installs, sets up,
+  starts, and shows the dashboard's address and a one-time login:
     curl -fsSL $NIGHTWATCH_GET_URL/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-local sh
-    sudo nightwatch-local setup --apps /root/linexa --email you@example.fr --port 8197
-    sudo nightwatch-local start          # then http://localhost:8197
+  Then:
     sudo nightwatch-local status         # every install of this machine, with the banner
+    sudo nightwatch-local password       # a new one-time password, shown once
     sudo nightwatch-local down           # asks which; sudo nightwatch-local start brings it back
   An update:  scripts/try-local.sh next, then sudo nightwatch-local update
   The end:    sudo nightwatch-local remove (asks its name), then scripts/try-local.sh stop
