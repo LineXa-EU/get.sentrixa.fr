@@ -67,7 +67,7 @@ curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatc
 "Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
 
 **c. Sign in.** Open the address in the box it shows, with its login (`admin`) and password: the dashboard opens its setup
-(the folders, the alerts, the first scan).
+(the alerts, then the first scan).
 
 **d. The commands:**
 

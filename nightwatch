@@ -306,7 +306,7 @@ login_box() {
   box "$GRN" "${B}NightWatch dashboard${R}" "" \
       "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
       "${DIM}Shown once: write it down. A new one: sudo $CMD password${R}"
-  hint "At the first sign-in: the folders to scan, where the alerts go, the first scan."
+  hint "At the first sign-in: where the alerts go, then the first scan. The folders it reads: sudo $CMD folders"
 }
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
@@ -371,7 +371,8 @@ case "${1:-help}" in
       for _ in $(seq 20); do in_use "$PORT" || break; PORT=$((PORT + 1)); done
       in_use "$PORT" && die "no free port from 8094: choose one (--port 8150)"
     fi
-    # the folders where apps usually are, those that exist here (read-only); the owner narrows them in the dashboard
+    # the folders where apps usually are, those that exist here (read-only): what it scans. Only `folders` changes them
+    # (the dashboard does not)
     [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$d"); done; FOLDERS_OPTIONAL=1; }
     # the first account: by default none here; at the first start, `start` asks the app for a password for admin and shows it
     # once. With --login: that login, its password made here, shown once, and blanked from .env once the account exists.

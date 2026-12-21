@@ -22,7 +22,7 @@ and shows once:
 ```
 
 That is the password: write it down, it is stored nowhere readable (the dashboard keeps only its hash). The first sign-in
-opens a short setup: the folders to scan, where the alerts go, the first scan. No e-mail is needed to sign in.
+opens a short setup: where the alerts go, then the first scan. No e-mail is needed to sign in.
 
 Logins and passwords are not managed in the dashboard. A new password (forgotten, or to change it), on the server:
 `sudo nightwatch password` shows a new one, once; the old one stops working and its sessions end. The login stays. Another
@@ -83,8 +83,10 @@ Set them in the dashboard (Settings → Alerts), or in `.env` (`SMTP_HOST`, `SMT
 
 Only what `nightwatch folders` shares with it, read-only (`docker-compose.override.yml`): the app folders, and the system's
 package records (`/var/lib/dpkg`, `/var/lib/apt/lists`), `/etc/os-release`, `/etc/hostname` and the global npm tools. Not the
-rest of the disk. Programs installed without a package (nvm, by hand, snap) are not seen. To change the folders:
-`nightwatch folders /var/www /srv/other`; the dashboard chooses which of them to scan.
+rest of the disk. Programs installed without a package (nvm, by hand, snap) are not seen. It scans every folder shared.
+
+Folders are not chosen in the dashboard. At install: those of `/var/www`, `/srv`, `/opt` and `/home` that exist. To change
+them, on the server: `sudo nightwatch folders /var/www /srv/other` (it restarts NightWatch).
 
 ## New versions
 
@@ -147,7 +149,7 @@ curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatc
 "Installed here already"? Remove the old test install first: `sudo nightwatch-local remove`.
 
 **3. Sign in.** Open the address in the box it shows, with its login (`admin`) and password: the dashboard opens its setup
-(the folders, the alerts, the first scan).
+(the alerts, then the first scan).
 
 **4. The commands:**
 
