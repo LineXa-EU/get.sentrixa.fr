@@ -34,13 +34,51 @@ as an owner would: [install.md, "Try it on your own machine first"](install.md#t
 the next release (its update takes the command and compose file of the newest signed release). Where dev could get release
 candidates before prod: not decided yet.
 
-**3. Prod.**
+**3. Prod: the real release.** Not `try`: this one is signed with the real key (`~/.sentrixa/release.key`), in this repo,
+and goes out to every install. Steps, in this order, e.g. 0.4.2:
 
-```bash
-scripts/release.sh new 0.4.2 --notes "What changed" [--notes "…"] [--security]
-scripts/release.sh publish                               # checks, then pushes main (needs your OK: the repo is public)
-curl -fsS https://get.sentrixa.fr/VERSION                # within 5 minutes: the new version
-```
+1. **The dashboard first.** The dashboard project (SentriXaBackend) publishes `ghcr.io/linexa-eu/nightwatch:0.4.2`, from a
+   commit that has what the command needs (the one-time login: c5bd1c0 on; the login without e-mail: 031f241 on). That tag is
+   what tells every install a new version is out, so do steps 2 and 3 right after it: until then their update says there is
+   nothing newer. Check it is there:
+
+   ```bash
+   docker manifest inspect ghcr.io/linexa-eu/nightwatch:0.4.2 >/dev/null && echo there
+   ```
+
+2. **Sign the release, locally** (nothing goes out). Your edits committed first; the notes are shown to clients:
+
+   ```bash
+   cd /root/linexa/SentriXa-nightwatch-get
+   scripts/release.sh new 0.4.2 --notes "What changed" [--notes "…"] [--security]
+   ```
+
+   Then look at it before it goes out: `git show --stat HEAD` (the commit "Release 0.4.2": `install.sh`, `nightwatch`,
+   `docker-compose.yml`, `VERSION`, `SHA256SUMS`, `releases.json`).
+
+3. **Publish**: the server's checks, then a push of `main` to the public GitHub repo (with every commit not pushed yet, all
+   by `noreply@sentrixa.fr`):
+
+   ```bash
+   scripts/release.sh publish
+   ```
+
+4. **Check it is live**, within 5 minutes:
+
+   ```bash
+   curl -fsS https://get.sentrixa.fr/VERSION                # 0.4.2
+   ```
+
+   Not there after 10 minutes: on get.sentrixa.fr's server, `journalctl -u linexa-pull-get.sentrixa.fr` says why.
+
+5. **The installs.** Within a day each one shows a banner and sends one e-mail; owners run `sudo nightwatch update`. An
+   install whose command is from 0.4.1 or before, and runs a dashboard from SentriXaBackend 7d9283e on (today: the dev install
+   on the VPS), cannot update its command by itself: once, the command in "Commands up to 0.4.1" below, then
+   `sudo nightwatch-dev update`.
+
+Something wrong before step 3: nothing is out. Undo step 2 with `git tag -d v0.4.2 && git reset --hard HEAD~1`, fix, commit,
+and run it again. After step 3 a release cannot be taken back: the next version fixes it (installs never go back to an older
+one by themselves).
 
 `release.sh new X.Y.Z` stops at the first check that fails, and changes nothing then: a clean tree, a version newer than
 `VERSION`, no tag `vX.Y.Z`, the signing key, the image `ghcr.io/linexa-eu/nightwatch:X.Y.Z` with the one-time login in it.
