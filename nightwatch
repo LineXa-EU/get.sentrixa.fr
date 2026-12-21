@@ -1,27 +1,27 @@
 #!/bin/bash
-# NightWatch, self-hosted: the one command to run it. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
+# NightWatch, self-hosted: the one command to run it. `nwatch` for short, the same command. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
-#   nightwatch password           a new password for the first account, shown once (the old one stops working)
-#   nightwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
+#   nwatch password           a new password for the first account, shown once (the old one stops working)
+#   nwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
 #                                 what install.sh runs. In a terminal it asks one thing, the folders to scan (--apps given, or
 #                                 no terminal: not asked); by hand only to choose other settings. Defaults: the folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
-#   nightwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
+#   nwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
 #                                 DNS, HTTPS and the web server in front stay yours: it forwards the address to 127.0.0.1:PORT
-#   nightwatch folders                        the folders it reads (the apps', shared read-only with NightWatch)
-#   nightwatch folders add DIR… | remove DIR… add some, or take some off the list (nothing on the disk changes); restarts it
-#   nightwatch folders DIR…                   exactly these instead
-#   nightwatch start | stop | logs
-#   nightwatch down [WHICH]       take one NightWatch of this server down (asks which, prod or dev…); its data stays
-#   nightwatch remove [WHICH]     remove one for good (asks which, then its name to confirm): containers, database, folder,
+#   nwatch folders                        the folders it reads (the apps', shared read-only with NightWatch)
+#   nwatch folders add DIR… | remove DIR… add some, or take some off the list (nothing on the disk changes); restarts it
+#   nwatch folders DIR…                   exactly these instead
+#   nwatch start | stop | logs
+#   nwatch down [WHICH]       take one NightWatch of this server down (asks which, prod or dev…); its data stays
+#   nwatch remove [WHICH]     remove one for good (asks which, then its name to confirm): containers, database, folder,
 #                                 command; a backup is kept first in /var/backups/nightwatch
-#   nightwatch status             every NightWatch on this server (prod, dev, …): running or not, channel, version, port; then this one
-#   nightwatch update [VERSION]   the newest release (checked: signed by us), or VERSION: backup, new image, health check; goes back
+#   nwatch status             every NightWatch on this server (prod, dev, …): running or not, channel, version, port; then this one
+#   nwatch update [VERSION]   the newest release (checked: signed by us), or VERSION: backup, new image, health check; goes back
 #                                 to the old one (and the backup) if it fails. Its own files (this one, docker-compose.yml) too,
 #                                 from the newest signed release (on a dev install too: the newest dev build, and those files)
-#   nightwatch backup             the database, into ./backups (the last 14 are kept)
-#   nightwatch restore FILE       put a backup back (the current data is replaced)
+#   nwatch backup             the database, into ./backups (the last 14 are kept)
+#   nwatch restore FILE       put a backup back (the current data is replaced)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -63,14 +63,14 @@ CMD="$PWD/nightwatch"
 for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
   [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$PWD/nightwatch")" ] && { CMD=$(basename "$l"); break; }
 done
-# its shortcut, the same command: nwatch (nightwatch-dev: nwatch-dev). Made here once it is set up, so older installs get it
-# after an update; never over another program of that name -> SHORT, empty when there is none
-SHORT=""
-case "$CMD" in nightwatch*)
-  SHORT="nwatch${CMD#nightwatch}"; l="/usr/local/bin/$SHORT"
-  if [ ! -e "$l" ] && [ ! -L "$l" ] && [ -f .env ] && [ -w /usr/local/bin ] && ! command -v "$SHORT" >/dev/null; then
+# the short name of that command, the one shown everywhere: nwatch (nightwatch-dev: nwatch-dev). Made here, so older installs get
+# it after an update; never over another program of that name (then the long name is shown) -> CMD; LONG, the long one
+LONG="$CMD"
+case "$LONG" in nightwatch*)
+  s="nwatch${LONG#nightwatch}"; l="/usr/local/bin/$s"
+  if [ ! -e "$l" ] && [ ! -L "$l" ] && [ -w /usr/local/bin ] && ! command -v "$s" >/dev/null; then
     ln -s "$PWD/nightwatch" "$l" 2>/dev/null || true; fi
-  [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$PWD/nightwatch")" ] || SHORT="" ;;
+  if [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$PWD/nightwatch")" ]; then CMD="$s"; fi ;;
 esac
 dc() { docker compose -p "$NAME" "$@"; }
 need_docker() { command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || die "Docker with the compose plugin is needed (https://docs.docker.com/engine/install/)"; }
@@ -269,7 +269,7 @@ ART
 }
 
 cmd_of() {   # the command of the NightWatch in folder $1 (its link in /usr/local/bin), or that folder's nightwatch file
-  local l; for l in /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
+  local l; for l in /usr/local/bin/nwatch /usr/local/bin/nwatch-* /usr/local/bin/nightwatch /usr/local/bin/nightwatch-*; do
     [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$1/nightwatch")" ] && { basename "$l"; return; }; done
   echo "$1/nightwatch"
 }
@@ -399,7 +399,6 @@ login_box() {
       "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
       "${DIM}Shown once: write it down. A new one: sudo $CMD password${R}"
   hint "At the first sign-in: where the alerts go, then the first scan. The folders it reads: sudo $CMD folders"
-  [ -z "$SHORT" ] || hint "Shorter to type: ${SHORT}, the same command (sudo $SHORT status)"
 }
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
@@ -417,7 +416,7 @@ restore() {
 show_help() {
   local w=20 C="$CMD" sec
   [ "${C#/}" = "$C" ] || C="$PWD/nightwatch"
-  echo "  ${B}Usage:${R} sudo $C ${CYN}<command>${R}$([ -z "$SHORT" ] || echo "   ${DIM}or, shorter: sudo $SHORT <command>${R}")"
+  echo "  ${B}Usage:${R} sudo $C ${CYN}<command>${R}$([ "$LONG" = "$CMD" ] || echo "   ${DIM}($LONG is the same command)${R}")"
   sec() { echo ""; echo "  ${B}$1${R}"; }
   row() { printf '    %s%-*s%s  %s\n' "$CYN" "$w" "$1" "$R" "$2"; }
   sec "Every day"
@@ -589,7 +588,7 @@ EOF
     T=""
     if [[ "$pick" =~ ^[0-9]+$ ]]; then [ "$pick" -ge 1 ] && [ "$pick" -le ${#DIRS[@]} ] && T="${DIRS[$((pick-1))]}"
     else for i in "${!DIRS[@]}"; do
-      { [ "$pick" = "${CMDS[$i]}" ] || [ "${pick/#nwatch/nightwatch}" = "${CMDS[$i]}" ] || [ "$(readlink -f "$pick" 2>/dev/null)" = "${DIRS[$i]}" ]; } && { T="${DIRS[$i]}"; break; }; done; fi
+      { [ "${pick/#nightwatch/nwatch}" = "${CMDS[$i]/#nightwatch/nwatch}" ] || [ "$(readlink -f "$pick" 2>/dev/null)" = "${DIRS[$i]}" ]; } && { T="${DIRS[$i]}"; break; }; done; fi
     [ -n "$T" ] || die "no such NightWatch here: $pick (see the list above)"
     TN=$(basename "$T" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n-' '-'); TC=$(cmd_of "$T")
     if [ "$ACT" = down ]; then

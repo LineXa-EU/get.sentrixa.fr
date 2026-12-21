@@ -12,7 +12,7 @@ curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
 ```
 
 It downloads `docker-compose.yml` and `nightwatch` into `/opt/nightwatch` (checked against `SHA256SUMS`), makes the command
-`nightwatch`, then asks one thing, the folders it may scan (read-only):
+`nwatch` (also `nightwatch`, its long name, the only one when the server has another program called `nwatch`), then asks one thing, the folders it may scan (read-only):
 
 ```
   ▸ The folders it may scan (read-only)
@@ -22,7 +22,7 @@ It downloads `docker-compose.yml` and `nightwatch` into `/opt/nightwatch` (check
 ```
 
 Proposed: those of `/var/www`, `/srv`, `/opt`, `/home` that exist. Not asked with `--apps` (below), or without a terminal
-(a script, Ansible): the proposed ones are taken. Later: `sudo nightwatch folders`.
+(a script, Ansible): the proposed ones are taken. Later: `sudo nwatch folders`.
 
 Then it writes `.env` (mode 600) with secrets made on this machine, picks the first free port from 8094, starts NightWatch,
 and shows once:
@@ -36,7 +36,7 @@ That is the password: write it down, it is stored nowhere readable (the dashboar
 opens a short setup: where the alerts go, then the first scan. No e-mail is needed to sign in.
 
 Logins and passwords are not managed in the dashboard. A new password (forgotten, or to change it), on the server:
-`sudo nightwatch password` shows a new one, once; the old one stops working and its sessions end. The login stays. Another
+`sudo nwatch password` shows a new one, once; the old one stops working and its sessions end. The login stays. Another
 login than `admin`: `--login` at install (below).
 
 Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps --port 8097 --login ops`
@@ -45,7 +45,7 @@ Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps -
 ## Its address
 
 NightWatch listens on `127.0.0.1:PORT` only, and changes nothing else on the server: DNS, the certificate and the web server in
-front of it are yours. `nightwatch address nightwatch.example.fr` only tells it its address, for the links in the e-mails, and
+front of it are yours. `nwatch address nightwatch.example.fr` only tells it its address, for the links in the e-mails, and
 checks the DNS record. To open it at that address:
 
 1. DNS: an `A` record, `nightwatch.example.fr` → this server's public IP.
@@ -80,7 +80,7 @@ dashboard project) instead of the releases, from port 8096:
 curl -fsSL https://get.sentrixa.fr/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-dev sh
 ```
 
-`sudo nightwatch-dev update` takes the newest dev build, and `nightwatch` and `docker-compose.yml` from the newest signed
+`sudo nwatch-dev update` takes the newest dev build, and `nightwatch` and `docker-compose.yml` from the newest signed
 files (never files of a dev build, which is not signed).
 
 ## Alerts
@@ -88,11 +88,11 @@ files (never files of a dev build, which is not signed).
 An e-mail (and a Slack message) for each new critical or high vulnerability and each end of life, once each, to the addresses
 set in the dashboard (Settings → Alerts, "Send the alerts to").
 Set them in the dashboard (Settings → Alerts), or in `.env` (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`,
-`SLACK_WEBHOOK`) then `nightwatch start`.
+`SLACK_WEBHOOK`) then `nwatch start`.
 
 ## What it reads
 
-Only what `nightwatch folders` shares with it, read-only (`docker-compose.override.yml`): the app folders, and the system's
+Only what `nwatch folders` shares with it, read-only (`docker-compose.override.yml`): the app folders, and the system's
 package records (`/var/lib/dpkg`, `/var/lib/apt/lists`), `/etc/os-release`, `/etc/hostname` and the global npm tools. Not the
 rest of the disk. Programs installed without a package (nvm, by hand, snap) are not seen. It scans every folder shared.
 
@@ -100,42 +100,39 @@ Folders are not chosen in the dashboard, but at install. To change
 them, on the server (it restarts NightWatch; your files are never touched):
 
 ```bash
-sudo nightwatch folders                     # the list
-sudo nightwatch folders add /srv/other      # add one (or -a)
-sudo nightwatch folders remove /home        # take one off the list (or -rm)
+sudo nwatch folders                     # the list
+sudo nwatch folders add /srv/other      # add one (or -a)
+sudo nwatch folders remove /home        # take one off the list (or -rm)
 ```
 
-`sudo nightwatch folders /var/www /srv/other` replaces the whole list.
+`sudo nwatch folders /var/www /srv/other` replaces the whole list.
 
 ## New versions
 
 Once a day NightWatch reads the version tags of its image on ghcr.io (anonymously; it sends nothing): a newer one shows a
-banner and sends one e-mail to the alert addresses. Nothing installs by itself: `sudo nightwatch update` does. It takes
+banner and sends one e-mail to the alert addresses. Nothing installs by itself: `sudo nwatch update` does. It takes
 
 - the app: the newest version of its image on ghcr.io (never an older one than runs now);
 - `nightwatch` and `docker-compose.yml`, when newer ones are published: from get.sentrixa.fr, signed by our release key
   (which the command carries), each file checked on this server.
 
 It saves the database, then starts the new version. If it doesn't start, it goes back by itself to the previous version and
-data. Only the command changed: nothing restarts. `sudo nightwatch update 1.2.0` takes that version of the app, and leaves
+data. Only the command changed: nothing restarts. `sudo nwatch update 1.2.0` takes that version of the app, and leaves
 the files as they are.
 
 ## Every day
 
-`nwatch` is a shortcut for `nightwatch`: `sudo nwatch status` (a second install, `nightwatch-dev`: `nwatch-dev`). Not made when
-the server already has a program of that name.
-
 | | |
 |---|---|
-| `nightwatch status` | every NightWatch on this server (prod, dev): running or down, version, port, address, folder |
-| `nightwatch password` | a new password for the first account, shown once; the old one stops working |
-| `nightwatch logs` | its log |
-| `nightwatch backup` | the database into `./backups` (the last 14 are kept). Back up `.env` too: without it the agents' tokens can't be read |
-| `nightwatch restore FILE` | put a backup back |
-| `nightwatch update [VERSION]` | backup, new version, health check. If the new version does not start: back to the previous one, with the data as it was |
-| `nightwatch stop` | stop (the data stays) |
-| `nightwatch down [WHICH]` | take one install down: asks which (prod, dev…), its data stays; `start` brings it back |
-| `nightwatch remove [WHICH]` | remove one for good: asks which (when there are several), then yes or no. A backup is kept first in `/var/backups/nightwatch` |
+| `nwatch status` | every NightWatch on this server (prod, dev): running or down, version, port, address, folder |
+| `nwatch password` | a new password for the first account, shown once; the old one stops working |
+| `nwatch logs` | its log |
+| `nwatch backup` | the database into `./backups` (the last 14 are kept). Back up `.env` too: without it the agents' tokens can't be read |
+| `nwatch restore FILE` | put a backup back |
+| `nwatch update [VERSION]` | backup, new version, health check. If the new version does not start: back to the previous one, with the data as it was |
+| `nwatch stop` | stop (the data stays) |
+| `nwatch down [WHICH]` | take one install down: asks which (prod, dev…), its data stays; `start` brings it back |
+| `nwatch remove [WHICH]` | remove one for good: asks which (when there are several), then yes or no. A backup is kept first in `/var/backups/nightwatch` |
 
 ## Try it on your own machine first
 
@@ -154,19 +151,19 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
    curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh
    ```
 
-3. Use it: open the address, sign in, scan; `sudo nightwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
+3. Use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
    `help`.
 
 4. An update: change something, commit, then:
 
    ```bash
-   scripts/release.sh try && sudo nightwatch-test update
+   scripts/release.sh try && sudo nwatch-test update
    ```
 
 5. The end (the first asks y/n):
 
    ```bash
-   sudo nightwatch-test remove
+   sudo nwatch-test remove
    ```
    ```bash
    scripts/release.sh try stop

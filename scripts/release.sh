@@ -136,7 +136,7 @@ cmd_try() {
       serving && kill "$(cat "$W/http.pid")" || true
       rm -rf "$W"
       title "Local try: stopped"
-      if [ -d /opt/nightwatch-test ]; then hint "The test install is still there: sudo nightwatch-test remove"; fi ;;
+      if [ -d /opt/nightwatch-test ]; then hint "The test install is still there: sudo nwatch-test remove"; fi ;;
     "")
       for c in docker git node python3 curl; do command -v $c >/dev/null || die "$c is needed"; done
       title "Local try"
@@ -168,12 +168,12 @@ cmd_try() {
       ok "served at $NIGHTWATCH_GET_URL, on this machine only (until try stop)"
       echo ""
       if [ -f /opt/nightwatch-test/.env ]; then
-        box "$GRN" "${B}Ready: update the test install${R}" "" "  ${B}sudo nightwatch-test update${R}"
+        box "$GRN" "${B}Ready: update the test install${R}" "" "  ${B}sudo nwatch-test update${R}"
       else
         box "$GRN" "${B}Ready: install it as an owner would${R}" "" \
           "  ${B}curl -fsSL $NIGHTWATCH_GET_URL/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh${R}" "" \
-          "  Then  sudo nightwatch-test status | update | help" \
-          "  End   sudo nightwatch-test remove, then scripts/release.sh try stop"
+          "  Then  sudo nwatch-test status | update | help" \
+          "  End   sudo nwatch-test remove, then scripts/release.sh try stop"
       fi ;;
     *) die "scripts/release.sh try | try stop" ;;
   esac

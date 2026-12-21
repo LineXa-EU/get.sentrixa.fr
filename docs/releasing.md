@@ -7,7 +7,7 @@ Two projects, two releases, each on its own, with its own number:
 | The app (dashboard, scans) | `/root/linexa/SentriXaBackend` | its image, `ghcr.io/linexa-eu/nightwatch:X.Y.Z`: nothing to do here |
 | `install.sh`, `nightwatch`, `docker-compose.yml` | this repo | commit, then `scripts/release.sh publish`: nothing to do there |
 
-An install and `nightwatch update` take the app's newest version from ghcr.io, and this command with its compose file from
+An install and `nwatch update` (`nightwatch`, the same command) take the app's newest version from ghcr.io, and this command with its compose file from
 get.sentrixa.fr. `VERSION` here is the number of these files, not the app's: `publish` counts it up by itself.
 
 Why not a plain `git push`: these files run as root on clients' servers, so get.sentrixa.fr and every install take only what
@@ -43,19 +43,19 @@ the app's newest version on ghcr.io by itself, as a real install does; only the 
    curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh
    ```
 
-3. Use it: open the address, sign in, scan; `sudo nightwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
+3. Use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
    `help`.
 
 4. An update: change something, commit, then:
 
    ```bash
-   scripts/release.sh try && sudo nightwatch-test update
+   scripts/release.sh try && sudo nwatch-test update
    ```
 
 5. The end (the first asks y/n):
 
    ```bash
-   sudo nightwatch-test remove
+   sudo nwatch-test remove
    ```
    ```bash
    scripts/release.sh try stop

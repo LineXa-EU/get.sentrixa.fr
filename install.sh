@@ -3,6 +3,7 @@
 # /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here; it asks
 # which folders to scan, read-only: the usual app folders proposed; the first free port from 8094) and starts it, then shows the dashboard's address and its login, once.
 # Where the alerts go is chosen in the dashboard at the first sign-in; the folders, with: nightwatch folders
+# The command's short name is `nwatch` (nightwatch-<x>: nwatch-<x>), the one shown.
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh -s -- --port 8097 --apps /srv/apps     setup's options (nightwatch help)
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-dev sh     a second one, side by side:
@@ -25,6 +26,8 @@ free() { [ ! -e "/usr/local/bin/$1" ] && [ ! -L "/usr/local/bin/$1" ] || [ "$(re
 # taken by another program or another NightWatch: the folder's name after nightwatch- (/var/www/watch -> nightwatch-watch)
 free "$NAME" || { NAME="nightwatch-${BASE#nightwatch-}"; free "$NAME" || NAME=""; }
 CMD="${NAME:-$DIR/nightwatch}"
+# its short name, made by the command itself (nwatch): the one to show, when it is this install's
+SHORT="nwatch${NAME#nightwatch}"; [ -n "$NAME" ] && [ "$(readlink "/usr/local/bin/$SHORT" 2>/dev/null)" = "$DIR/nightwatch" ] && CMD="$SHORT"
 [ -f .env ] && { echo "  NightWatch is installed here already ($DIR): nothing changed."
   echo "    Its newest version, data kept:  sudo $CMD update"
   echo "    Start over (a backup is kept):  sudo $CMD remove, then this command again"; exit 0; }
