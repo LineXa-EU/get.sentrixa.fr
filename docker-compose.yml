@@ -14,7 +14,7 @@ services:
       DATABASE_URL: mysql://nightwatch:${DB_PASSWORD:?run nightwatch setup}@db:3306/nightwatch?tls=no-verify
       PH_SECRET_KEY: ${SECRET_KEY:?run nightwatch setup}
       PH_PUBLIC_URL: ${PUBLIC_URL:-}
-      PH_ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      PH_ADMIN_LOGIN: ${ADMIN_LOGIN:-${ADMIN_EMAIL:-}}
       PH_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PH_PULL_PRIVATE: "1"
       # this server, seen through the read-only mounts

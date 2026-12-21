@@ -2,7 +2,7 @@
 # NightWatch on this server, in one command, with no questions: it downloads two files (docker-compose.yml, nightwatch) into
 # /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here, the usual app
 # folders read-only, the first free port from 8094) and starts it, then shows the dashboard's address and a one-time login, once.
-# The e-mail, the password, the folders to scan and the alerts are set in the dashboard at the first sign-in.
+# The password, the folders to scan and where the alerts go are chosen in the dashboard at the first sign-in.
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh -s -- --port 8097 --apps /srv/apps     setup's options (nightwatch help)
 #   curl -fsSL https://get.sentrixa.fr/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-dev sh     a second one, side by side:

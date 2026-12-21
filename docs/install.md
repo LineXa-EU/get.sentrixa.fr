@@ -21,12 +21,12 @@ and shows once:
   login: admin   password: …   (shown once: write it down)
 ```
 
-At the first sign-in you set your own e-mail and password (the shown one then stops working), then the folders to scan and
-the alerts. The password is written nowhere: lost before that, `sudo nightwatch password` gives a new one (also later, to
+At the first sign-in you choose your password (the shown one then stops working), then the folders to scan and where the
+alerts go. The login stays `admin`; you can change it later in Settings. No e-mail is needed to sign in. The password is written nowhere: lost before that, `sudo nightwatch password` gives a new one (also later, to
 reset the owner's password).
 
-Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps --port 8097 --email you@example.fr`
-(`--email`: that account instead of the one-time `admin`; its password is shown once and leaves `.env` at the first start).
+Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps --port 8097 --login ops`
+(`--login`: another login than `admin`; its one-time password is shown once and leaves `.env` at the first start).
 
 ## Its address
 
@@ -71,7 +71,8 @@ release (never files of a dev build, which is not signed).
 
 ## Alerts
 
-An e-mail to every account (and a Slack message) for each new critical or high vulnerability and each end of life, once each.
+An e-mail (and a Slack message) for each new critical or high vulnerability and each end of life, once each, to the addresses
+set in the dashboard (Settings → Alerts, "Send the alerts to").
 Set them in the dashboard (Settings → Alerts), or in `.env` (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`,
 `SLACK_WEBHOOK`) then `nightwatch start`.
 
@@ -85,7 +86,7 @@ rest of the disk. Programs installed without a package (nvm, by hand, snap) are 
 ## New versions
 
 Once a day NightWatch reads the version tags of its image on ghcr.io (anonymously; it sends nothing): a newer one shows a
-banner and sends one e-mail per account. To update, `sudo nightwatch update`: it reads `https://get.sentrixa.fr/releases.json`
+banner and sends one e-mail to the alert addresses. To update, `sudo nightwatch update`: it reads `https://get.sentrixa.fr/releases.json`
 and checks it on this server (signed by our release key, which the command carries; not older than the version running),
 refreshes `docker-compose.yml` and `nightwatch` (each checked against the signed release), saves the database, and starts the
 new version. If it doesn't start, it goes back by itself to the previous version and data.

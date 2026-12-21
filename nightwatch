@@ -2,7 +2,7 @@
 # NightWatch, self-hosted: the one command to run it. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
 #   nightwatch password           a new one-time password for the first account, shown once (the old one stops working)
-#   nightwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--email you@example.fr] [--port 8094] [--channel dev]
+#   nightwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
 #                                 what install.sh runs, without questions; by hand only to choose other settings. Defaults: the
 #                                 folders /var/www /srv /opt /home that exist, the first free port from 8094, a one-time login.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
@@ -292,7 +292,7 @@ backup() {
 }
 
 # a new one-time password for the first owner, from the app (it makes the account "admin" when there is none, and ends the
-# owner's sessions): shown once here, kept nowhere but as its hash. At the next sign-in, the owner sets an e-mail and a password
+# owner's sessions): shown once here, kept nowhere but as its hash. At the next sign-in, the owner chooses a password
 # of their own.
 login_box() {
   local out l p
@@ -306,7 +306,7 @@ login_box() {
   box "$GRN" "${B}NightWatch dashboard${R}" "" \
       "  Open      ${B}$(dashboard_url)${R}" "  Login     ${B}$l${R}" "  Password  ${B}${YEL}$p${R}" "" \
       "${DIM}Shown once: write it down.${R}"
-  hint "At the first sign-in you set your own e-mail and password, then the folders to scan and the alerts."
+  hint "At the first sign-in you choose your password, then the folders to scan and where the alerts go."
 }
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
@@ -340,7 +340,7 @@ show_help() {
   sec "Settings"
   row "address DOMAIN"    "the address you open it at; none: this machine only"
   row "folders DIR..."    "the folders with your apps, shared read-only"
-  row "setup [OPTIONS]"   "what the install runs: --apps --port --email --address --channel dev"
+  row "setup [OPTIONS]"   "what the install runs: --apps --port --login --address --channel dev"
   sec "Several on one server (prod, dev)"
   row "down [WHICH]"      "take one down; its data stays"
   row "remove [WHICH]"    "remove one for good (asks you to confirm; a backup is kept)"
@@ -356,8 +356,8 @@ case "${1:-help}" in
     title "Setting up NightWatch $(cat VERSION 2>/dev/null) ($NAME) in $PWD"
     [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "downloaded and checked against SHA256SUMS; the command: $CMD"
     need_docker
-    shift; URL=""; EMAIL=""; PORT=""; CHANNEL=stable; APPS_IN=()
-    while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --email) EMAIL="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
+    shift; URL=""; LOGIN=""; PORT=""; CHANNEL=stable; APPS_IN=()
+    while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --login|--email) LOGIN="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
     [ -f .env ] && die ".env exists already: this NightWatch is set up ($CMD start)"
     case "$CHANNEL" in stable|dev) ;; *) die "--channel stable (the releases, the default) or dev (the dev builds)" ;; esac
     # no questions: every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
@@ -374,8 +374,11 @@ case "${1:-help}" in
     # the folders where apps usually are, those that exist here (read-only); the owner narrows them in the dashboard
     [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$d"); done; FOLDERS_OPTIONAL=1; }
     # the first account: by default none here; at the first start, `start` asks the app for a one-time login (admin) and shows
-    # it once. With --email: that account, its password made here, shown once, and blanked from .env once the account exists.
-    PASS=""; [ -n "$EMAIL" ] && PASS=$(secret 18)
+    # it once. With --login: that login, its password made here, shown once, and blanked from .env once the account exists;
+    # one-time all the same: its owner chooses a password at the first sign-in. (--email: the old name of --login.)
+    if [ -n "$LOGIN" ]; then LOGIN=$(echo "$LOGIN" | tr 'A-Z' 'a-z')
+      [[ "$LOGIN" =~ ^[a-z0-9._@-]{2,64}$ ]] || die "--login: 2 to 64 of a-z 0-9 . _ - @ (e.g. admin)"; fi
+    PASS=""; [ -n "$LOGIN" ] && PASS=$(secret 18)
     ( umask 077; cat > .env <<EOF
 # NightWatch settings and secrets. Keep this file private (and in your backups of this folder).
 # stable: the signed releases (update: the newest one); dev: the dev builds, image tag dev (update: the newest dev build)
@@ -388,15 +391,16 @@ PUBLIC_URL=
 # the daily scan: at this time, in this time zone
 SCAN_AT=04:00
 TZ=$(host_tz)
-# the first account: only with setup --email; the password is blanked once the account exists (the dashboard keeps its hash)
-ADMIN_EMAIL=$EMAIL
+# the first account (a login, not an e-mail): its password only with setup --login, blanked once the account exists (the
+# dashboard keeps its hash). Without it, the first start asks the app for a one-time login and shows it.
+ADMIN_LOGIN=${LOGIN:-admin}
 ADMIN_PASSWORD=$PASS
 # yes until the first start has shown the one-time login
-FIRST_LOGIN=$([ -n "$EMAIL" ] && echo no || echo yes)
+FIRST_LOGIN=$([ -n "$LOGIN" ] && echo no || echo yes)
 DB_PASSWORD=$(secret 24)
 DB_ROOT_PASSWORD=$(secret 24)
 SECRET_KEY=$(secret 32)
-# alerts by e-mail (your mail server) and Slack: fill in, then $CMD start
+# the mail server and Slack for the alerts (where they go is set in the dashboard): fill in, then $CMD start
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_USER=
@@ -409,12 +413,12 @@ EOF
     write_folders "${APPS_IN[@]}"
     set_address "$URL"
     [ "$CHANNEL" = dev ] && ok "channel dev: the dev builds (image tag dev), not the releases"
-    if [ -n "$EMAIL" ]; then
+    if [ -n "$LOGIN" ]; then
       echo ""
-      box "$GRN" "${B}The first account${R}" "" "  Login     ${B}$EMAIL${R}" "  Password  ${B}${YEL}$PASS${R}" "" \
-          "${DIM}Shown once: write it down; change it after signing in.${R}"
+      box "$GRN" "${B}The first account${R}" "" "  Login     ${B}$LOGIN${R}" "  Password  ${B}${YEL}$PASS${R}" "" \
+          "${DIM}Shown once: write it down. At the first sign-in you choose your own.${R}"
     fi
-    [ -n "${NIGHTWATCH_FROM_INSTALL:-}" ] || hint "Next: $CMD start$([ -z "$EMAIL" ] && echo "   (it shows the login, once)")"
+    [ -n "${NIGHTWATCH_FROM_INSTALL:-}" ] || hint "Next: $CMD start$([ -z "$LOGIN" ] && echo "   (it shows the login, once)")"
     ;;
   start)
     need_docker; need_env
@@ -423,7 +427,7 @@ EOF
     step "containers up" dc up -d || die "could not start the containers: see above"
     step "healthy$([ "$(get FIRST_LOGIN)" = yes ] && echo " (the first time, MySQL takes a minute)")" wait_healthy \
       || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
-    # setup --email: the app made the account from .env before it answered; the password leaves .env (the app keeps its hash)
+    # setup --login: the app made the account from .env before it answered; the password leaves .env (the app keeps its hash)
     if [ -n "$(get ADMIN_PASSWORD)" ]; then
       dc logs nightwatch 2>/dev/null | grep -q '\[auth\] first account made' \
         || warn "this database had an account already: its own password stands, not the one setup showed (forgot it? $CMD password)"
