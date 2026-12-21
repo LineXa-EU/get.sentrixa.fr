@@ -3,8 +3,8 @@
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
 #   nightwatch password           a new password for the first account, shown once (the old one stops working)
 #   nightwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
-#                                 what install.sh runs, without questions; by hand only to choose other settings. Defaults: the
-#                                 folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
+#                                 what install.sh runs. In a terminal it asks one thing, the folders to scan (--apps given, or
+#                                 no terminal: not asked); by hand only to choose other settings. Defaults: the folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
 #   nightwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
@@ -146,12 +146,39 @@ newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail 
 
 # what NightWatch may read of this server, read-only: the app folders (at their own paths: the fix steps name them) and the system's
 # records, only those that exist here -> docker-compose.override.yml; APPS in .env
+# why $1 cannot be scanned, printed; nothing and 1 when it can
+folder_problem() {
+  case "$1" in /*) ;; *) echo "$1: give the whole path, from / (e.g. /var/www)"; return 0 ;; esac
+  [ -d "$1" ] || { echo "$1: no such folder on this server"; return 0; }
+  case "$1" in *[,\"\$:\|]*) echo "$1: a folder with , : | \$ or quotes in its name cannot be shared"; return 0 ;;
+    /|/etc|/usr|/var|/proc|/sys|/dev|/run|/boot|/bin|/sbin|/lib|/tmp) echo "$1: too wide. Give the folder that holds the apps (e.g. /var/www)"; return 0 ;; esac
+  return 1
+}
+# setup, in a terminal: the folders it may scan, APPS_IN as proposed; a path adds one, -path takes one off, Enter goes on.
+# Asked on the terminal itself: with curl … | sh, the input is the script.
+ask_folders() {
+  local a d x keep why
+  title "The folders it may scan (read-only)"
+  while :; do
+    echo "    Now: ${B}${APPS_IN[*]:-none}${R}"
+    [ -n "${a:-}" ] || hint "Add one: type its path, e.g. /root/linexa   Take one off: -/home   Go on: Enter"
+    read -e -r -p "  Folder: " a < /dev/tty 2> /dev/tty || { echo ""; break; }
+    a="${a#"${a%%[![:space:]]*}"}"; a="${a%"${a##*[![:space:]]}"}"   # spaces around it
+    [ -n "$a" ] || break
+    d="${a#-}"; [ "$d" = / ] || d="${d%/}"; d="$(readlink -f "$d" 2>/dev/null || echo "$d")"
+    keep=(); for x in "${APPS_IN[@]}"; do [ "$x" = "$d" ] || keep+=("$x"); done
+    if [ "${a#-}" != "$a" ]; then
+      if [ ${#keep[@]} -eq ${#APPS_IN[@]} ]; then warn "$d is not in the list"; else APPS_IN=("${keep[@]}"); ok "$d: not scanned"; fi
+    elif [ ${#keep[@]} -ne ${#APPS_IN[@]} ]; then ok "$d: in the list already"
+    elif why=$(folder_problem "$( [ "${a#/}" = "$a" ] && echo "$a" || echo "$d")"); then warn "$why"
+    else APPS_IN+=("$d"); ok "$d: added"; fi
+  done
+}
 write_folders() {
-  local list=() d
+  local list=() d why
   for d in "$@"; do
     d="$(readlink -f "$d" 2>/dev/null || echo "$d")"
-    [ -d "$d" ] || die "$d: no such folder on this server"
-    case "$d" in /|/etc|/usr|/var|/proc|/sys|/dev|/run|/boot|/bin|/sbin|/lib|/tmp) die "$d: too wide. Give the folder that holds the apps (e.g. /var/www)" ;; esac
+    ! why=$(folder_problem "$d") || die "$why"
     list+=("$d")
   done
   [ ${#list[@]} -gt 0 ] || [ -n "${FOLDERS_OPTIONAL:-}" ] || die "give at least one folder: $CMD folders /var/www"
@@ -167,7 +194,7 @@ write_folders() {
   } > docker-compose.override.yml
   put APPS "$(IFS=,; echo "${list[*]}")"
   if [ ${#list[@]} -gt 0 ]; then ok "NightWatch reads: ${list[*]} (and the system's package records), read-only"
-  else warn "no app folder here yet (none of /var/www /srv /opt /home): only the system is scanned. Later: $CMD folders /path/to/apps"; fi
+  else warn "no app folder: only the system is scanned. Later: $CMD folders /path/to/apps"; fi
   for d in "${list[@]}"; do [ "$(stat -c %u "$d")" = 0 ] && [ "$(stat -c %a "$d" | cut -c3)" -lt 5 ] && warn "$d is closed to other users: NightWatch (user 1000 in its container) may not read it"; done
   return 0
 }
@@ -422,7 +449,7 @@ case "${1:-help}" in
     if [ "$CHANNEL" = dev ]; then APP_VERSION=dev
     else APP_VERSION=$(app_latest "${NIGHTWATCH_IMAGE:-ghcr.io/linexa-eu/nightwatch}") && ok "NightWatch $APP_VERSION, the newest" \
       || { APP_VERSION=latest; warn "could not read the versions on the registry: the image tagged latest is taken"; }; fi
-    # no questions: every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
+    # every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
     # program, or another NightWatch on this server, on a given port: said now rather than at start
     in_use() { command -v ss >/dev/null && ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
     if [ -n "$PORT" ]; then
@@ -435,7 +462,9 @@ case "${1:-help}" in
     fi
     # the folders where apps usually are, those that exist here (read-only): what it scans. Only `folders` changes them
     # (the dashboard does not)
-    [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$d"); done; FOLDERS_OPTIONAL=1; }
+    [ ${#APPS_IN[@]} -gt 0 ] || { for d in /var/www /srv /opt /home; do [ -d "$d" ] && APPS_IN+=("$(readlink -f "$d")"); done; FOLDERS_OPTIONAL=1
+      # the one question, when someone is there to answer (a terminal that opens: not ansible, not cron)
+      if [ -t 1 ] && { : < /dev/tty; } 2>/dev/null; then ask_folders; echo ""; fi; }
     # the first account: by default none here; at the first start, `start` asks the app for a password for admin and shows it
     # once. With --login: that login, its password made here, shown once, and blanked from .env once the account exists.
     # (--email: the old name of --login.)
