@@ -106,7 +106,7 @@ new version. If it doesn't start, it goes back by itself to the previous version
 | `nightwatch update [VERSION]` | backup, new version, health check. If the new version does not start: back to the previous one, with the data as it was |
 | `nightwatch stop` | stop (the data stays) |
 | `nightwatch down [WHICH]` | take one install down: asks which (prod, dev…), its data stays; `start` brings it back |
-| `nightwatch remove [WHICH]` | remove one for good: asks which, then its name to confirm. A backup is kept first in `/var/backups/nightwatch` |
+| `nightwatch remove [WHICH]` | remove one for good: asks which (when there are several), then yes or no. A backup is kept first in `/var/backups/nightwatch` |
 
 ## Try it on your own machine first
 
@@ -123,7 +123,7 @@ cd /root/linexa/SentriXa-nightwatch-get
 from step 1.
 
 ```bash
-sudo nightwatch-local remove                   # the old test install, if any: asks you to type nightwatch-local
+sudo nightwatch-local remove                   # the old test install, if any: asks y/N
 cd /root/linexa/SentriXa-nightwatch-get
 scripts/release.sh try stop                    # the old local release, if any
 ```
@@ -170,7 +170,7 @@ sudo nightwatch-local update
 **6. The end:**
 
 ```bash
-sudo nightwatch-local remove       # asks its name; keeps a backup in /var/backups/nightwatch
+sudo nightwatch-local remove       # asks y/N; keeps a backup in /var/backups/nightwatch
 scripts/release.sh try stop        # the local server, the registry and its images
 ```
 

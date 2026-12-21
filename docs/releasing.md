@@ -43,7 +43,7 @@ cd /root/linexa/SentriXa-nightwatch-get
 from step a.
 
 ```bash
-sudo nightwatch-local remove                   # the old test install, if any: asks you to type nightwatch-local
+sudo nightwatch-local remove                   # the old test install, if any: asks y/N
 cd /root/linexa/SentriXa-nightwatch-get
 scripts/release.sh try stop                    # the old local release, if any
 ```
@@ -90,7 +90,7 @@ sudo nightwatch-local update
 **f. The end:**
 
 ```bash
-sudo nightwatch-local remove       # asks its name; keeps a backup in /var/backups/nightwatch
+sudo nightwatch-local remove       # asks y/N; keeps a backup in /var/backups/nightwatch
 scripts/release.sh try stop        # the local server, the registry and its images
 ```
 

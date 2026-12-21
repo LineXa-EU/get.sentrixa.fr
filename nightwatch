@@ -467,6 +467,8 @@ EOF
     ACT="$1"; need_docker; installs; echo
     [ ${#DIRS[@]} -gt 0 ] || die "no NightWatch on this server"
     pick="${2:-}"
+    # one install only: that one (the question below is a yes or no)
+    [ -n "$pick" ] || [ ${#DIRS[@]} -ne 1 ] || pick=1
     if [ -z "$pick" ]; then
       [ -r /dev/tty ] || die "which one? $CMD $ACT <its command or folder> (see the list above)"
       printf "  Which one to %s? [1-%s, or nothing to cancel] " "$([ "$ACT" = down ] && echo "take down" || echo "remove for good")" "${#DIRS[@]}" > /dev/tty
@@ -487,12 +489,12 @@ EOF
       step "$TC is down ($T)" sh -c 'cd "$1" && docker compose -p "$2" down' _ "$T" "$TN" || die "could not take it down"
       hint "Its data is kept: $TC start brings it back."; exit 0
     fi
-    # remove: always confirmed by typing its command's name, even when named on the command line
+    # remove: always confirmed (y), even when named on the command line
     [ -r /dev/tty ] || die "remove asks you to confirm: run it in a terminal"
     box "$RED" "${B}${RED}Remove $TC for good${R}" "" "  its containers, its database (every scan, user and setting)," \
         "  its folder $T and its command." "" "${DIM}A backup is kept first, in /var/backups/nightwatch.${R}"
-    printf "  To confirm, type its name (%s): " "$TC" > /dev/tty; read -r yes < /dev/tty
-    [ "$yes" = "$TC" ] || { echo "  nothing changed"; exit 0; }
+    printf "  Remove %s for good? [y/N] " "$TC" > /dev/tty; read -r yes < /dev/tty
+    case "$yes" in y|Y|yes) ;; *) echo "  nothing changed"; exit 0 ;; esac
     title "Removing $TC"
     # a backup first, kept outside the folder that goes
     KEEP=/var/backups/nightwatch; mkdir -p "$KEEP" && chmod 700 "$KEEP"
