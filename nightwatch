@@ -225,7 +225,7 @@ banner() {
   ver=$( { [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true); ver="${ver:-${APP_VERSION:-}}"
   # a dev install: the build that runs, when one does
   if [ "$ver" = dev ]; then
-    ver=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(cid nightwatch 2>/dev/null)" 2>/dev/null | sed -n 's/^PH_VERSION=//p'); ver="${ver:-dev build}"; fi
+    ver=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(cid nightwatch 2>/dev/null)" 2>/dev/null | sed -n 's/^PH_VERSION=//p') || true; ver="${ver:-dev build}"; fi
   if [ "$(tput colors 2>/dev/null || echo 8)" -ge 256 ]; then G=$'\e[1;38;5;46m'; D=$'\e[38;5;245m'; else G=$'\e[1;32m'; D=$'\e[2m'; fi
   if [ "$(tput cols 2>/dev/null || echo 80)" -lt 60 ]; then
     [ -z "$ver" ] || ver="Version $ver"
