@@ -129,6 +129,26 @@ update; data, login and password stay. Releases are for dev and prod.
 cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try live
 ```
 
+To check it works:
+
+1. Open http://127.0.0.1:8095 and sign in with the test login (forgotten: `sudo nightwatch-local password`).
+2. Change a screen in `/root/linexa/SentriXaBackend/web/src` (a title, say) and save.
+3. About 2 seconds later, reload the page with Ctrl+F5: the change is there.
+4. A server change (`server/src`): save, it restarts in about a second, then reload the page.
+
+A change not shown? The screens' build log ends with "built in …"; an error there: fix it in the file and save again:
+
+```bash
+tail -5 /opt/nightwatch-local/.live-web.log
+```
+
+The log not moving: the watcher is not running (after a restart of the machine, say): `scripts/release.sh try live`
+again. The install really runs the folder: three folders under `/root/linexa/SentriXaBackend` here:
+
+```bash
+docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' nightwatch-local-nightwatch-1
+```
+
 Off (back to the image the install runs): `scripts/release.sh try live stop`. Still on after a restart of the machine or
 of NightWatch, except the screens' watcher: `try live` again starts it. A new npm package in the dashboard: `try
 dashboard` (builds its image and runs it); a new migration: `sudo nightwatch-local start` (it runs them at start).
