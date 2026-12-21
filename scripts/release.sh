@@ -1,17 +1,15 @@
 #!/bin/bash
-# Releasing NightWatch from this repo. The files at the root (install.sh, nightwatch, docker-compose.yml) are the ones you edit;
-# a release signs them as they are committed. get.sentrixa.fr serves only a signed release: an edit committed or pushed without
-# one is refused there, and the release before stays live.
+# Publishing this repo's files: install.sh, nightwatch, docker-compose.yml (at the root: the ones you edit). The app is released
+# on its own, by its project (its image on ghcr.io): installs take its newest version from there, nothing to do here.
 #
-#   scripts/release.sh new X.Y.Z --notes "What changed" [--notes "…"] [--security]
-#        a release of what is committed, locally: checks (a clean tree, a newer version, the key, the image X.Y.Z with the
-#        password command), then release-key.pem written into nightwatch, VERSION, SHA256SUMS and releases.json signed,
-#        committed as "Release X.Y.Z" and tagged vX.Y.Z. Nothing pushed.
 #   scripts/release.sh publish
-#        get.sentrixa.fr's checks on what is committed, then pushes main (the public repo LineXa-EU/get.sentrixa.fr; the
-#        server publishes it within 5 minutes). Nothing pushed if a check fails.
+#        commit, then this, instead of git push: signs the files if they changed, and pushes main (the public repo
+#        LineXa-EU/get.sentrixa.fr; the server serves them within 5 minutes). They run as root on clients' servers, so
+#        get.sentrixa.fr serves only what our key signed: a plain git push changes nothing there.
+#   scripts/release.sh sign
+#        the first half only, nothing pushed: the next number in VERSION, SHA256SUMS, releases.json, committed.
 #   scripts/release.sh try [--app DIR | --image IMAGE] | try next | try stop
-#        before a release: what is committed, released for real in a clone with a test key (kept on this machine), its image in a local registry,
+#        before publishing: what is committed, signed for real in a clone with a test key (kept on this machine), its image in a local registry,
 #        served at http://127.0.0.1:8099, to install it as an owner would. The dashboard: built at each release from its folder
 #        as it is (default /root/linexa/SentriXaBackend, or --app DIR), or a given --image. next: one more release, with what is
 #        committed here and the dashboard built again (an update); dashboard: just the new dashboard, built and run on the
@@ -20,7 +18,7 @@
 #        makes the signing key, once: ~/.sentrixa/release.key (never in a repo) and release-key.pem.
 #
 # Settings (environment): SENTRIXA_KEY the private key; NIGHTWATCH_REGISTRY and NIGHTWATCH_GET_URL another image and get address
-# (try uses them); NIGHTWATCH_ALLOW_DIRTY=1 new with uncommitted changes (they are not part of the release).
+# (try uses them); NIGHTWATCH_VERSION_NEXT the number to sign (try).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 # the look of the nightwatch command: a heading, a spinner then ✓ (the output only when it fails), boxes
@@ -57,92 +55,74 @@ OUT=(install.sh nightwatch docker-compose.yml VERSION SHA256SUMS releases.json) 
 REPO="${NIGHTWATCH_REGISTRY:-$IMAGE_DEFAULT}"; REPO="${REPO%/}"
 GET="${NIGHTWATCH_GET_URL:-$GET_DEFAULT}"; GET="${GET%/}"
 
-cmd_new() {
-  local VERSION="${1:-}" NOTES=() SECURITY="" CURRENT INSECURE="" C HAS; shift || true
-  while [ $# -gt 0 ]; do case "$1" in
-    --notes) [ $# -ge 2 ] || die "--notes needs a text"; NOTES+=(--notes "$2"); shift 2 ;;
-    --security) SECURITY=--security; shift ;;
-    *) die "unknown option: $1" ;;
-  esac; done
-  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: scripts/release.sh new X.Y.Z --notes \"what changed\" [--security]"
-  [ ${#NOTES[@]} -gt 0 ] || die "say what changed: --notes \"…\" (shown to clients)"
-  CURRENT=$(cat VERSION 2>/dev/null || echo 0.0.0)
-  [ "$(node scripts/releases.js cmp "$VERSION" "$CURRENT")" = 1 ] || die "$VERSION is not newer than $CURRENT"
-  [ -z "$(git status --porcelain)" ] || [ -n "${NIGHTWATCH_ALLOW_DIRTY:-}" ] || die "commit your changes first (the release is what is committed)"
-  [ -f "${SENTRIXA_KEY:-$HOME/.sentrixa/release.key}" ] || die "no signing key: scripts/release.sh key (once)"
-  git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null && die "the tag v$VERSION exists already"
+# the app's newest version on its registry: the nightwatch command's own function
+eval "$(sed -n '/^app_latest() {/,/^}/p' nightwatch)"
+bump() { local a b c; IFS=. read -r a b c < "$1"; echo "$a.$b.$((c + 1))"; }
 
-  title "Release $VERSION"
-  hint "image $REPO:$VERSION, downloaded from $GET"
-  # the image: pushed by the dashboard's release. A registry on this machine (try) speaks http: --insecure
-  case "$REPO" in localhost[:/]*|127.0.0.1[:/]*) INSECURE=--insecure ;; esac
-  step "image $REPO:$VERSION on the registry" docker manifest inspect $INSECURE "$REPO:$VERSION" \
-    || die "no image $REPO:$VERSION: release the dashboard first (SentriXaBackend), or check the name"
-  # what the nightwatch command runs in it: account.js, the password (nightwatch password, the first start), SentriXaBackend c5bd1c0 on
-  has_login() { local c rc=0; c=$(docker create "$REPO:$VERSION") || return 1
+cmd_sign() {
+  local VERSION="${NIGHTWATCH_VERSION_NEXT:-}" APP
+  [ -n "$VERSION" ] || VERSION=$(bump VERSION)
+  [ "$(node scripts/releases.js cmp "$VERSION" "$(cat VERSION)")" = 1 ] || die "$VERSION is not newer than $(cat VERSION)"
+  [ -z "$(git status --porcelain)" ] || die "commit your changes first (what is signed is what is committed)"
+  [ -f "${SENTRIXA_KEY:-$HOME/.sentrixa/release.key}" ] || die "no signing key: scripts/release.sh key (once)"
+
+  title "Sign the files ($VERSION)"
+  # an install with these files takes the app's newest version: it must have what the nightwatch command runs in it, account.js
+  # (the password: nightwatch password, the first start), SentriXaBackend c5bd1c0 on
+  APP=$(app_latest "$REPO") || die "could not read the app's versions on $REPO"
+  has_login() { local c rc=0; c=$(docker create "$REPO:$APP") || return 1
     docker cp "$c:/app/server/src/account.js" - >/dev/null || rc=1; docker rm "$c" >/dev/null 2>&1 || true; return $rc; }
-  step "the password command the nightwatch command uses, in the image" has_login \
-    || die "$REPO:$VERSION has no /app/server/src/account.js (the password command): a dashboard release from SentriXaBackend c5bd1c0 on is needed"
+  step "they work with the app's newest version, $APP" has_login \
+    || die "$REPO:$APP does not have the password command (account.js) these files need: release a newer app first (SentriXaBackend)"
 
   # from here on the root files change: put them back as committed if anything fails
   trap 'echo "  ✗ stopped: the files are put back as they were committed" >&2; git checkout -q HEAD -- "${OUT[@]}" 2>/dev/null || true' ERR
   # another image or get address (try): filled in
   sed -i -e "s|$IMAGE_DEFAULT|$REPO|g" -e "s|$GET_DEFAULT|$GET|g" install.sh nightwatch docker-compose.yml
-  node scripts/releases.js embed-key nightwatch      # the key the command checks releases with: release-key.pem
+  node scripts/releases.js embed-key nightwatch      # the key the command checks the files with: release-key.pem
   echo "$VERSION" > VERSION
   chmod 755 install.sh nightwatch; chmod 644 docker-compose.yml VERSION
   sha256sum docker-compose.yml nightwatch install.sh VERSION > SHA256SUMS
-  node scripts/releases.js sign --dir . --version "$VERSION" --image "$REPO" $SECURITY "${NOTES[@]}"
+  node scripts/releases.js sign --dir . --version "$VERSION" --app "$APP" --image "$REPO" >/dev/null
   node scripts/releases.js verify --dir . >/dev/null
-  ok "signed: releases.json ($VERSION, the versions before it, each file's sha256), with release-key.pem in nightwatch"
   # a public repo: your name, never your own e-mail
   git add -- "${OUT[@]}"
   git -c user.name="$(git config user.name || echo NightWatch)" -c user.email=noreply@sentrixa.fr commit -q -m "Release $VERSION" -- "${OUT[@]}"
-  git tag "v$VERSION"
   trap - ERR
-  ok "committed and tagged v$VERSION (locally, nothing pushed)"
-  [ "$REPO" = "$IMAGE_DEFAULT" ] && [ "$GET" = "$GET_DEFAULT" ] || warn "not the real image or get address ($REPO, $GET): publish pushes it only with the same settings"
-  echo ""
-  box "$GRN" "${B}Release $VERSION is ready${R}" "" "  Last step  ${B}scripts/release.sh publish${R}" \
-      "${DIM}It checks the release, then pushes; $GET takes it within 5 minutes.${R}"
+  ok "signed and committed: $VERSION"
 }
 
 cmd_publish() {
-  local EMAIL=noreply@sentrixa.fr VERSION IMAGE EMBEDDED PUB BAD   # TMP: global, for the EXIT trap
+  local EMAIL=noreply@sentrixa.fr VERSION IMAGE APP EMBEDDED PUB BAD   # TMP: global, for the EXIT trap
   title "Publish"
   [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
-  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-  # 1. what is committed: the release as signed (an edit committed after it, without a new release, is refused here)
-  git archive HEAD | tar -x -C "$TMP"
-  read -r VERSION IMAGE < <(node scripts/releases.js verify --dir "$TMP" --key "$TMP/release-key.pem") \
-    || die "nothing pushed: what is committed is not a signed release (edits since the last one? scripts/release.sh new)"
-  ok "release $VERSION, signed, every file as signed"
-  # 2. the released command checks the next releases with release-key.pem (the key it carries)
-  if EMBEDDED=$(node scripts/releases.js embedded-key "$TMP/nightwatch" 2>/dev/null); then
-    [ "$EMBEDDED" = "$(tr -d '\r' < "$TMP/release-key.pem" | sed '/^$/d')" ] \
-      || die "nothing pushed: the released nightwatch carries another key than release-key.pem"
-    ok "the released nightwatch carries release-key.pem"
-  else warn "the released nightwatch ($VERSION) predates the key it carries: it checks releases through the app"; fi
-  # 3. the real image and get address, unless the same settings as the release's
-  [ "$IMAGE" = "$REPO" ] || die "nothing pushed: the release's image is $IMAGE, not $REPO (the same NIGHTWATCH_REGISTRY as its release?)"
-  grep -qF "\${NIGHTWATCH_GET_URL:-$GET}" "$TMP/install.sh" || die "nothing pushed: install.sh does not download from $GET (the same NIGHTWATCH_GET_URL?)"
-  ok "image $IMAGE:$VERSION, downloaded from $GET"
-  # 4. not older than what is published, and only commits that carry no one's own e-mail (the repo is public)
+  [ -z "$(git status --porcelain)" ] || die "commit your changes first (what is published is what is committed)"
+  # 1. it can be pushed, and carries no one's own e-mail (the repo is public)
   step "fetched origin" git fetch -q origin main || die "could not fetch origin (signed in to GitHub? gh auth status)"
-  if PUB=$(git show origin/main:releases.json 2>/dev/null > "$TMP/.published.json" && node -e "
-      const r=require('./scripts/releases');
-      process.stdout.write(r.verify(require(process.argv[1]), require('fs').readFileSync(process.argv[2],'utf8')).latest)" \
-      "$TMP/.published.json" "$TMP/release-key.pem" 2>/dev/null); then
-    [ "$(node scripts/releases.js cmp "$VERSION" "$PUB")" -ge 0 ] || die "nothing pushed: $VERSION is older than the published $PUB"
-  fi
   git merge-base --is-ancestor origin/main HEAD || die "nothing pushed: origin/main has commits that main does not (git pull first)"
   BAD=$(git log --format='%h %ae %ce' origin/main..HEAD | awk -v e="$EMAIL" '$2!=e || $3!=e')
   [ -z "$BAD" ] || die "nothing pushed: commits not by $EMAIL (this repo is public): $(echo $BAD)"
-  if [ -z "$(git log --oneline origin/main..HEAD)" ]; then ok "already published: origin/main is this release ($VERSION)"; exit 0; fi
-  step "pushed main" git push -q origin main || die "the push failed (signed in to GitHub? gh auth status)"
+  # 2. the files changed since they were signed: signed again
+  if node scripts/releases.js verify --dir . >/dev/null 2>&1; then ok "the files are as signed"; else cmd_sign; fi
+  # 3. get.sentrixa.fr's checks, on what is committed
+  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+  git archive HEAD | tar -x -C "$TMP"
+  read -r VERSION IMAGE APP < <(node scripts/releases.js verify --dir "$TMP" --key "$TMP/release-key.pem") || die "nothing pushed: what is committed is not signed"
+  EMBEDDED=$(node scripts/releases.js embedded-key "$TMP/nightwatch" 2>/dev/null) || die "nothing pushed: nightwatch carries no release key"
+  [ "$EMBEDDED" = "$(tr -d '\r' < "$TMP/release-key.pem" | sed '/^$/d')" ] || die "nothing pushed: nightwatch carries another key than release-key.pem"
+  [ "$IMAGE" = "$REPO" ] || die "nothing pushed: signed for the image $IMAGE, not $REPO"
+  grep -qF "\${NIGHTWATCH_GET_URL:-$GET}" "$TMP/install.sh" || die "nothing pushed: install.sh does not download from $GET"
+  if git show origin/main:releases.json 2>/dev/null > "$TMP/.published.json" && PUB=$(node -e "
+      const p=require('./scripts/releases').verify(require(process.argv[1]), require('fs').readFileSync(process.argv[2],'utf8'));
+      process.stdout.write(p.release+' '+p.latest)" "$TMP/.published.json" "$TMP/release-key.pem" 2>/dev/null); then
+    [ "$(node scripts/releases.js cmp "$VERSION" "${PUB% *}")" -ge 0 ] && [ "$(node scripts/releases.js cmp "$APP" "${PUB#* }")" -ge 0 ] \
+      || die "nothing pushed: $VERSION (app $APP) is older than what is published (${PUB% *}, app ${PUB#* })"
+  fi
+  ok "$GET's checks pass: $VERSION"
+  if [ -z "$(git log --oneline origin/main..HEAD)" ]; then ok "nothing to push: published already"; exit 0; fi
+  step "pushed main" git push -q origin main || die "the push failed (signed in to GitHub? gh auth status): run it again"
   echo ""
-  box "$GRN" "${B}Release $VERSION is published${R}" "" "  $GET serves it within 5 minutes." \
-      "  Check  ${B}curl -fsS $GET/VERSION${R}" "${DIM}Installs see it within a day (a banner, one e-mail).${R}"
+  box "$GRN" "${B}Published: $VERSION${R}" "" "  $GET serves it within 5 minutes." "  Check  ${B}curl -fsS $GET/VERSION${R}"
 }
 
 cmd_try() {
@@ -153,7 +133,6 @@ cmd_try() {
   local K="${NIGHTWATCH_TRY_KEY_DIR:-$HOME/.sentrixa/try}"
   export NIGHTWATCH_REGISTRY=localhost:5001/nightwatch NIGHTWATCH_GET_URL=http://127.0.0.1:8099 SENTRIXA_KEY="$K/release.key"
   G() { git -c user.name="Local try" -c user.email=noreply@sentrixa.fr "$@"; }
-  bump() { local a b c; IFS=. read -r a b c < "$1"; echo "$a.$b.$((c + 1))"; }
   serving() { [ -f "$W/http.pid" ] && kill -0 "$(cat "$W/http.pid")" 2>/dev/null; }
   serve() {
     serving && return 0
@@ -161,7 +140,7 @@ cmd_try() {
     for _ in $(seq 20); do curl -fs -o /dev/null http://127.0.0.1:8099/VERSION && return 0; sleep 0.3; done
     die "could not serve $W/get on 127.0.0.1:8099 (in use? $W/http.log)"
   }
-  # a release in the clone: its image re-tagged, `new`, the files served as get.sentrixa.fr's server would (644)
+  # a release in the clone: its image re-tagged, `sign`, the files served as get.sentrixa.fr's server would (644)
   # the dashboard of this release: built now from the dashboard's folder, as it is (the default: every release has its code as
   # it is now, uncommitted changes included), or a given image ($W/image)
   release() {
@@ -178,8 +157,8 @@ cmd_try() {
     else img=$(cat "$W/image"); fi
     step "the app as $NIGHTWATCH_REGISTRY:$v" sh -c 'docker tag "$1" "$2" && docker push -q "$2"' _ "$img" "$NIGHTWATCH_REGISTRY:$v" \
       || die "could not push to the local registry"
-    step "release $v signed (test key)" sh -c 'cd "$1" && NIGHTWATCH_NEW_HISTORY="$2" scripts/release.sh new "$3" --notes "Local try $3"' _ "$W/repo" "${1:+quiet}" "$v" \
-      || die "the release of $v was refused (see above)"
+    step "the files signed as $v (test key)" sh -c 'cd "$1" && NIGHTWATCH_NEW_HISTORY="$2" NIGHTWATCH_VERSION_NEXT="$3" scripts/release.sh sign' _ "$W/repo" "${1:+quiet}" "$v" \
+      || die "$v was refused (see above)"
     mkdir -p "$W/get"
     for f in "${OUT[@]}"; do install -m 644 "$W/repo/$f" "$W/get/$f"; done
     RELEASED=$v; echo "$v" > "$K/last-version"
@@ -262,7 +241,7 @@ cmd_try() {
 }
 
 case "${1:-}" in
-  new)     shift; cmd_new "$@" ;;
+  sign)    cmd_sign ;;
   publish) cmd_publish ;;
   try)     shift; cmd_try "$@" ;;
   key)     node scripts/releases.js keygen ;;

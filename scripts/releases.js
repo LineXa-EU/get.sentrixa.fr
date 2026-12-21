@@ -1,17 +1,19 @@
 'use strict';
 // NightWatch's signed releases.json: write it, check it, compare versions; the signing key. Used by scripts/release.sh.
 //   releases.json = { payload: "<JSON text>", signature: "<base64 Ed25519 of payload>" }
-//   payload       = { product, image, latest, published, files: { name: sha256 }, versions: [{ version, date, security, notes: [] }] }
+//   payload       = { product, image, latest, release, published, files: { name: sha256 }, versions: [{ version, date, security, notes: [] }] }
+//   release       = the number of this release of these files (VERSION), and versions: those before it. Not the app's.
+//   latest        = the app's newest version when it was signed: what commands up to 0.4.1 update to (later ones ask the registry)
 // The format must not change: installs check it with the key their nightwatch command carries (nightwatch, read_release),
 // commands up to 0.4.1 through the app (SentriXaBackend server/src/releases.js until 7d9283e, which this is ported from), and
 // get.sentrixa.fr's server (linexa-infra, linexa-signed-pull) checks it before it publishes anything.
 //
-//   node scripts/releases.js sign --dir DIR --version X.Y.Z --image REPO [--security] [--notes "…"]…
+//   node scripts/releases.js sign --dir DIR --version X.Y.Z --app X.Y.Z --image REPO
 //        signs DIR/releases.json with the private key (SENTRIXA_KEY, default ~/.sentrixa/release.key), which must match
 //        release-key.pem. The versions published before are kept, from DIR/releases.json (checked first).
 //   node scripts/releases.js verify [--dir DIR] [--key PEM]
 //        releases.json signed by PEM (default release-key.pem), for nightwatch, every file it lists there and as signed;
-//        prints the version. Exit 1 and the reason otherwise.
+//        prints the release, the image and the app's version. Exit 1 and the reason otherwise.
 //   node scripts/releases.js cmp A B      prints 1, 0 or -1 (A newer, the same, older)
 //   node scripts/releases.js embed-key FILE [--key PEM]   writes PEM (default release-key.pem) into the nightwatch command FILE,
 //        between its "# release-key begin" and "# release-key end" lines: the key it checks releases.json with
@@ -47,6 +49,8 @@ function verify(doc, key) {
   if (!crypto.verify(null, Buffer.from(doc.payload), key, Buffer.from(doc.signature, 'base64'))) throw new Error('bad signature: not signed by our release key');
   const p = JSON.parse(doc.payload);
   if (p.product !== PRODUCT || !VERSION.test(p.latest || '') || !Array.isArray(p.versions)) throw new Error('not a releases file for this product');
+  if (p.release === undefined) p.release = p.latest;   // up to 0.4.1, one number for both
+  if (!VERSION.test(p.release)) throw new Error('no release number in the releases file');
   for (const v of p.versions) if (!VERSION.test(v.version || '')) throw new Error(`bad version in the releases file: ${v.version}`);
   return p;
 }
@@ -55,19 +59,17 @@ const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 function opts(argv) {
-  const o = { notes: [], security: false };
+  const o = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--security') o.security = true;
-    else if (a === '--notes') o.notes.push(argv[++i]);
-    else if (a.startsWith('--')) o[a.slice(2)] = argv[++i];
+    if (a.startsWith('--')) o[a.slice(2)] = argv[++i];
     else (o._ = o._ || []).push(a);
   }
   return o;
 }
 
 function cmdSign(o) {
-  if (!o.dir || !VERSION.test(o.version || '') || !o.image) throw new Error('usage: sign --dir DIR --version X.Y.Z --image REPO [--notes …] [--security]');
+  if (!o.dir || !VERSION.test(o.version || '') || !VERSION.test(o.app || '') || !o.image) throw new Error('usage: sign --dir DIR --version X.Y.Z --app X.Y.Z --image REPO');
   const keyFile = process.env.SENTRIXA_KEY || path.join(os.homedir(), '.sentrixa', 'release.key');
   if (!fs.existsSync(keyFile)) throw new Error(`no signing key at ${keyFile}: scripts/release.sh key (once)`);
   const key = fs.readFileSync(keyFile, 'utf8');
@@ -76,15 +78,18 @@ function cmdSign(o) {
 
   // the versions published before: kept, but only from a releases.json signed by our key. One that is not (a new key) is
   // refused rather than silently dropped, unless NIGHTWATCH_NEW_HISTORY=1 says to start the list again.
-  let versions = [];
+  let versions = [], before = null;
   const local = path.join(o.dir, 'releases.json');
   if (fs.existsSync(local)) {
-    try { versions = verify(readJson(local), pub).versions; } catch (e) {
+    try { before = verify(readJson(local), pub); versions = before.versions; } catch (e) {
       if (!process.env.NIGHTWATCH_NEW_HISTORY) throw new Error(`the releases published before can't be read (${e.message}): NIGHTWATCH_NEW_HISTORY=1 starts the list again`);
       if (process.env.NIGHTWATCH_NEW_HISTORY !== "quiet") console.warn(`  ! the releases published before can't be read (${e.message}): the list starts again`);
     }
   }
   if (versions.some((v) => cmp(v.version, o.version) >= 0)) throw new Error(`${o.version} is not newer than what is published (${versions[0].version})`);
+
+  // get.sentrixa.fr's server refuses one whose latest goes back
+  if (before && cmp(before.latest, o.app) > 0) throw new Error(`the app's ${o.app} is older than the ${before.latest} published before`);
 
   const files = {};
   for (const f of FILES) {
@@ -93,14 +98,14 @@ function cmdSign(o) {
     files[f] = sha256(file);
   }
   const date = new Date().toISOString();
-  versions = [{ version: o.version, date, security: o.security, notes: o.notes.filter(Boolean) }, ...versions].slice(0, 30);
-  const payload = { product: PRODUCT, image: o.image, latest: o.version, published: date, files, versions };
+  versions = [{ version: o.version, date, security: false, notes: [] }, ...versions].slice(0, 30);
+  const payload = { product: PRODUCT, image: o.image, latest: o.app, release: o.version, published: date, files, versions };
   fs.writeFileSync(local, JSON.stringify(sign(payload, key), null, 1) + '\n');
-  console.log(`  ✓ releases.json signed: ${o.version}${o.security ? ' (security fix)' : ''}, ${versions.length} version(s) listed`);
+  console.log(`  ✓ releases.json signed: ${o.version}, ${versions.length} release(s) listed`);
 }
 
 // the checks get.sentrixa.fr's server makes before it publishes: signature, product, every listed file as signed, and the
-// files of a release all listed. Prints "VERSION IMAGE".
+// files of a release all listed. Prints "RELEASE IMAGE APP".
 function cmdVerify(o) {
   const dir = o.dir || ROOT;
   const p = verify(readJson(path.join(dir, 'releases.json')), fs.readFileSync(o.key || PUBLIC_KEY, 'utf8'));
@@ -112,7 +117,7 @@ function cmdVerify(o) {
     if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) throw new Error(`${f} is missing`);
     if (sha256(file) !== want) throw new Error(`${f} does not match the signed release`);
   }
-  console.log(`${p.latest} ${p.image}`);
+  console.log(`${p.release} ${p.image} ${p.latest}`);
 }
 
 // the public key the nightwatch command trusts, between its "# release-key begin" and "# release-key end" lines

@@ -80,11 +80,12 @@ MCowBQYDK2VwAyEAMYiBOu8GKOV7pUPUMon2pJWl0puDbvG4sWQ6kkzcTJc=
 # release-key end
 
 # the newest release, read from the get address and checked here, on this server (the app plays no part): releases.json signed
-# by RELEASE_KEY, for nightwatch -> REL_LATEST, and the sha256 of each of its files (release_sha256). Returns 1 when it cannot
+# by RELEASE_KEY, for nightwatch -> REL_RELEASE, and the sha256 of each of its files (release_sha256). Returns 1 when it cannot
 # be downloaded; stops everything when it can but is not ours.
-REL_DIR=""; REL_LATEST=""
+# REL_RELEASE: the number of this release of the files (VERSION), its own; the app's versions are its image's tags (app_latest).
+REL_DIR=""; REL_RELEASE=""
 read_release() {
-  [ -n "$REL_LATEST" ] && return 0
+  [ -n "$REL_RELEASE" ] && return 0
   local url; url="$(get GET_URL 2>/dev/null || true)"; url="${url:-$GET_DEFAULT}/releases.json"
   command -v python3 >/dev/null && openssl version 2>/dev/null | grep -q '^OpenSSL [3-9]' \
     || die "checking a release needs OpenSSL 3 and python3 on this server (apt install openssl python3)"
@@ -109,11 +110,38 @@ if not isinstance(files, dict): sys.exit("not a releases file")
 with open(sys.argv[1] + "/files", "w") as f:
     for name, sha in files.items():
         if re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", name) and re.match(r"^[0-9a-f]{64}$", str(sha)): f.write(f"{name} {sha}\n")
-open(sys.argv[1] + "/latest", "w").write(p["latest"])
+release = str(p.get("release") or p["latest"])   # up to 0.4.1, one number for both
+if not re.match(r"^\d+\.\d+\.\d+$", release): sys.exit("no release number in it")
+open(sys.argv[1] + "/release", "w").write(release)
 PY
-  REL_LATEST=$(cat "$REL_DIR/latest")
+  REL_RELEASE=$(cat "$REL_DIR/release")
 }
 release_sha256() { awk -v f="$1" '$1 == f { print $2 }' "$REL_DIR/files" 2>/dev/null; }
+# the newest version of the app: the highest X.Y.Z tag of its image $1 on its registry, read like any visitor (an anonymous
+# token when it asks for one), all pages. Nothing printed and 1 when it cannot be read.
+app_latest() {
+  local host="${1%%/*}" name="${1#*/}" base url h realm svc tok tags="" auth=() n=0
+  base="https://$host"; case "$host" in localhost|localhost:*|127.0.0.1|127.0.0.1:*) base="http://$host" ;; esac
+  url="$base/v2/$name/tags/list?n=1000"
+  h=$(curl -sS --max-time 20 -o /dev/null -D - "$url" 2>/dev/null | tr -d '\r') || return 1
+  if printf '%s\n' "$h" | grep -qE '^HTTP/[0-9.]+ 401'; then
+    realm=$(printf '%s\n' "$h" | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: *[Bb]earer .*realm="\(https:[^"]*\)".*/\1/p' | head -1)
+    svc=$(printf '%s\n' "$h" | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate:.*service="\([^"]*\)".*/\1/p' | head -1)
+    [ -n "$realm" ] || return 1
+    tok=$(curl -fsS --max-time 20 -G "$realm" --data-urlencode "service=$svc" --data-urlencode "scope=repository:$name:pull" 2>/dev/null \
+      | sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p') || return 1
+    [ -n "$tok" ] || return 1
+    auth=(-H "Authorization: Bearer $tok")
+  fi
+  while [ -n "$url" ] && [ $((n += 1)) -le 20 ]; do
+    h=$(curl -fsS --max-time 20 -i "${auth[@]}" "$url" 2>/dev/null | tr -d '\r') || return 1
+    tags+=$'\n'$(printf '%s\n' "$h" | grep -oE '"[0-9]+\.[0-9]+\.[0-9]+"' | tr -d '"' || true)
+    url=$(printf '%s\n' "$h" | sed -n 's/^[Ll]ink: *<\([^>]*\)>; *rel="\{0,1\}next.*/\1/p' | head -1)
+    case "$url" in "") ;; /*) url="$base$url" ;; "$base"/*) ;; *) return 1 ;; esac
+  done
+  tags=$(printf '%s\n' "$tags" | grep . | sort -V | tail -1) || return 1
+  echo "$tags"
+}
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }   # $1 newer than $2
 
 # what NightWatch may read of this server, read-only: the app folders (at their own paths: the fix steps name them) and the system's
@@ -179,7 +207,7 @@ banner() {
   [ -t 1 ] || return 0
   local night watch i G D ver
   # the version installed (.env; update changes it), else that of the files here (before setup)
-  ver=$( { [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true); [ -n "$ver" ] || ver=$(cat VERSION 2>/dev/null || true)
+  ver=$( { [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true); ver="${ver:-${APP_VERSION:-}}"
   if [ "$(tput colors 2>/dev/null || echo 8)" -ge 256 ]; then G=$'\e[1;38;5;46m'; D=$'\e[38;5;245m'; else G=$'\e[1;32m'; D=$'\e[2m'; fi
   if [ "$(tput cols 2>/dev/null || echo 80)" -lt 60 ]; then
     printf '\n  %sNightWatch%s  %sby SentriXa%s%s\n\n' "$G" "$R" "$D" "${ver:+ · $ver}" "$R"; return 0
@@ -231,7 +259,7 @@ installs() {
       state=$(docker inspect --format '{{.State.Status}}{{if .State.Health}}, {{.State.Health.Status}}{{end}}' "$c")
       ver=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$c" | sed -n 's/^PH_VERSION=//p')
     elif [ -f "$env" ]; then state="down"; ver=$(sed -n 's/^NIGHTWATCH_VERSION=//p' "$env" | tail -1); [ "$ver" = dev ] && ver=""
-    else state="never started"; ver=$(cat "$d/VERSION" 2>/dev/null || true); fi
+    else state="never started"; ver=""; fi
     case "$state" in "running, healthy"|running) T_DOT+=(on) ;; *) T_DOT+=(off) ;; esac
     local me=""; [ "$d" = "$(readlink -f "$PWD")" ] && { me=" *"; here=1; }
     T_ROWS+=("$(printf '%s\x1f' "$n" "$cmd$me" "$state" "$ch" "${ver:--}" "${addr:-${port:+http://127.0.0.1:$port}}" "$d")")
@@ -362,7 +390,7 @@ show_help() {
   row "logs"              "follow its log"
   row "password"          "a new password, shown once: the old one stops working"
   sec "Updates and backups"
-  row "update [VERSION]"  "the newest release, signed and checked; goes back by itself if it fails"
+  row "update [VERSION]"  "the newest NightWatch, and this command; goes back by itself if it fails"
   row "backup"            "the database into ./backups (the last 14 are kept)"
   row "restore FILE"      "put a backup back (the current data is replaced)"
   sec "Settings"
@@ -383,13 +411,17 @@ show_help() {
 case "${1:-help}" in
   setup)
     banner
-    title "Setting up NightWatch $(cat VERSION 2>/dev/null) ($NAME) in $PWD"
+    title "Setting up NightWatch ($NAME) in $PWD"
     [ -z "${NIGHTWATCH_FROM_INSTALL:-}" ] || ok "downloaded and checked against SHA256SUMS; the command: $CMD"
     need_docker
     shift; URL=""; LOGIN=""; PORT=""; CHANNEL=stable; APPS_IN=()
     while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --login|--email) LOGIN="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
     [ -f .env ] && die ".env exists already: this NightWatch is set up ($CMD start)"
     case "$CHANNEL" in stable|dev) ;; *) die "--channel stable (the releases, the default) or dev (the dev builds)" ;; esac
+    # the app's newest version, on its registry now (this command's own number, VERSION, is another one)
+    if [ "$CHANNEL" = dev ]; then APP_VERSION=dev
+    else APP_VERSION=$(app_latest "${NIGHTWATCH_IMAGE:-ghcr.io/linexa-eu/nightwatch}") && ok "NightWatch $APP_VERSION, the newest" \
+      || { APP_VERSION=latest; warn "could not read the versions on the registry: the image tagged latest is taken"; }; fi
     # no questions: every option has a default. The port: the one given, else the first free from 8094 (dev: 8096); another
     # program, or another NightWatch on this server, on a given port: said now rather than at start
     in_use() { command -v ss >/dev/null && ss -ltnH "sport = :$1" 2>/dev/null | grep -q .; }
@@ -414,7 +446,7 @@ case "${1:-help}" in
 # NightWatch settings and secrets. Keep this file private (and in your backups of this folder).
 # stable: the signed releases (update: the newest one); dev: the dev builds, image tag dev (update: the newest dev build)
 CHANNEL=$CHANNEL
-NIGHTWATCH_VERSION=$([ "$CHANNEL" = dev ] && echo dev || cat VERSION 2>/dev/null || echo latest)
+NIGHTWATCH_VERSION=$APP_VERSION
 # where $CMD update reads the signed releases (and this command's own files)
 GET_URL=$GET_DEFAULT
 PORT=$PORT
@@ -565,12 +597,17 @@ EOF
     fetch_files() {
       local GET f want; GET=$(get GET_URL); GET="${GET:-$GET_DEFAULT}"
       read_release || { warn "could not download $GET/releases.json: this command and docker-compose.yml stay as they are"; return 0; }
-      for f in docker-compose.yml nightwatch; do
+      # never back to older files (a signed old releases.json served again)
+      if newer "$(grep -xE '[0-9]+\.[0-9]+\.[0-9]+' VERSION 2>/dev/null || echo 0.0.0)" "$REL_RELEASE"; then
+        warn "the files there ($REL_RELEASE) are older than these ($(cat VERSION)): these are kept"; return 0; fi
+      for f in docker-compose.yml nightwatch VERSION; do
         want=$(release_sha256 "$f"); [ -n "$want" ] || continue
         curl -fsSL "$GET/$f" -o ".new.$f" 2>/dev/null || { rm -f ".new.$f"; warn "could not download $f: the current one is kept"; continue; }
         if [ "$(sha256sum ".new.$f" | cut -d' ' -f1)" != "$want" ]; then rm -f .new.*; die "$f does not match the signed release: nothing changed"; fi
         if cmp -s ".new.$f" "$f"; then rm -f ".new.$f"; else FILES+=("$f"); fi
       done
+      # their number alone (install.sh changed, not these): noted, nothing to tell
+      if [ "${FILES[*]}" = VERSION ]; then mv .new.VERSION VERSION; FILES=(); fi
     }
     swap_files() { for f in "${FILES[@]}"; do cp -p "$f" ".old.$f"; chmod --reference="$f" ".new.$f"; mv ".new.$f" "$f"; done; }
     back_files() { for f in "${FILES[@]}"; do [ -f ".old.$f" ] && mv ".old.$f" "$f"; done; }
@@ -602,32 +639,35 @@ EOF
                    || die "the build before does not start either: $CMD logs"
     fi
     OLD=$(get NIGHTWATCH_VERSION); NEW="${2:-}"
-    G=$(get GET_URL); G="${G:-$GET_DEFAULT}"
-    read_release || [ -n "$NEW" ] || die "could not download $G/releases.json. Or name the version: $CMD update 1.2.0"
-    LATEST="$REL_LATEST"
-    if [ -z "$NEW" ]; then
-      NEW="$LATEST"
-      # never back to an older one unless named (a signed old releases.json served again)
-      [[ "$OLD" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && newer "$OLD" "$NEW" && die "the newest release there, $NEW, is older than this one, $OLD: nothing changed"
-    fi
-    [ "$NEW" = "$OLD" ] && { ok "already on $NEW, the newest"; exit 0; }
-    # this script and docker-compose.yml: those of the newest release (an older VERSION named: the current ones stay)
-    [ "$NEW" = "$LATEST" ] && fetch_files
     REPO=$(get NIGHTWATCH_IMAGE); REPO="${REPO:-ghcr.io/linexa-eu/nightwatch}"
+    # two releases, each on its own: the app (its image's newest version, or the one named) and this command with
+    # docker-compose.yml (the newest signed files; a version named changes the app only)
+    if [ -z "$NEW" ]; then
+      NEW=$(app_latest "$REPO") || die "could not read the versions of $REPO. Or name one: $CMD update 1.2.0"
+      # never back to an older one unless named
+      [[ "$OLD" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && newer "$OLD" "$NEW" && die "the newest version there, $NEW, is older than this one, $OLD: nothing changed"
+      fetch_files
+    fi
+    if [ "$NEW" = "$OLD" ]; then
+      [ ${#FILES[@]} -gt 0 ] || { ok "already on $NEW, the newest"; exit 0; }
+      # the command alone: nothing to restart
+      case " ${FILES[*]} " in *" docker-compose.yml "*) ;; *)
+        swap_files; rm -f .old.*
+        ok "this command updated ($(cat VERSION)): signed by SentriXa, checked on this server"; ok "NightWatch $NEW is the newest already: not restarted"; exit 0 ;; esac
+    fi
     OLD_ID=$(docker image inspect --format '{{.Id}}' "$REPO:$OLD" 2>/dev/null || true)   # kept: a pull of the same tag replaces it
-    title "Update ($NAME): $OLD $ARROW $NEW"
-    [ -z "$REL_LATEST" ] || ok "the newest release, $REL_LATEST: signed by SentriXa, checked on this server"
-    [ ${#FILES[@]} -eq 0 ] || ok "new from the release: ${FILES[*]}"
+    if [ "$NEW" = "$OLD" ]; then title "Update ($NAME): $NEW, its files"; else title "Update ($NAME): $OLD $ARROW $NEW"; fi
+    [ ${#FILES[@]} -eq 0 ] || ok "updated with it: ${FILES[*]} (signed by SentriXa, checked on this server)"
     FILE=$(backup)
     put NIGHTWATCH_VERSION "$NEW"
     swap_files
-    if [ -z "${NIGHTWATCH_NO_PULL:-}" ]; then step "downloaded $NEW" dc pull nightwatch || { put NIGHTWATCH_VERSION "$OLD"; back_files; die "could not download $NEW: nothing changed"; }; fi
+    if [ -z "${NIGHTWATCH_NO_PULL:-}" ] && [ "$NEW" != "$OLD" ]; then step "downloaded $NEW" dc pull nightwatch || { put NIGHTWATCH_VERSION "$OLD"; back_files; die "could not download $NEW: nothing changed"; }; fi
     if step "$NEW started and healthy" restart_app; then rm -f .old.*; echo ""
       box "$GRN" "${B}NightWatch $NEW is running${R}" "" "  Open    ${B}$(dashboard_url)${R}" "  Backup  $FILE ${DIM}(before the update)${R}"; exit 0; fi
     back_files
     warn "$NEW did not start: going back to $OLD and the backup"
     dc logs --tail 20 nightwatch || true
-    if [ -n "$OLD_ID" ]; then docker tag "$OLD_ID" "$REPO:rollback"; put NIGHTWATCH_VERSION rollback; else put NIGHTWATCH_VERSION "$OLD"; fi
+    if [ "$NEW" = "$OLD" ]; then :; elif [ -n "$OLD_ID" ]; then docker tag "$OLD_ID" "$REPO:rollback"; put NIGHTWATCH_VERSION rollback; else put NIGHTWATCH_VERSION "$OLD"; fi
     restore "$FILE"
     dc up -d nightwatch
     wait_healthy && die "back on the previous version, with the data as it was before. $NEW was not kept (see the logs above)" \
