@@ -33,11 +33,11 @@ login than `admin`: `--login` at install (below).
 Other settings, as setup's options: `curl … | sudo sh -s -- --apps /srv/apps --port 8097 --login ops`
 (`--login`: another login than `admin`; its password is shown once and leaves `.env` at the first start).
 
-## Its address
+## Its FQDN
 
 NightWatch listens on `127.0.0.1:PORT` only, and changes nothing else on the server: DNS, the certificate and the web server in
-front of it are yours. `nwatch address nightwatch.example.fr` only tells it its address, for the links in the e-mails, and
-checks the DNS record. To open it at that address:
+front of it are yours. `nwatch fqdn nightwatch.example.fr` only tells it its full domain name (FQDN), for the links in the e-mails, and
+checks the DNS record. To open it at that name:
 
 1. DNS: an `A` record, `nightwatch.example.fr` → this server's public IP.
 2. Your web server forwards it to `http://127.0.0.1:8094`, keeping the `Host` header. nginx:
@@ -56,7 +56,7 @@ checks the DNS record. To open it at that address:
    then the certificate as for your other sites (e.g. `certbot --nginx -d nightwatch.example.fr`). Caddy: one line,
    `nightwatch.example.fr { reverse_proxy 127.0.0.1:8094 }`.
 
-Before that, or with no address at all, from your computer through SSH:
+Before that, or with no FQDN at all, from your computer through SSH:
 `ssh -L 8094:127.0.0.1:8094 you@server`, then `http://localhost:8094`.
 
 Keep it reachable only from your network or VPN if you can: the dashboard lists what software you run.
@@ -116,6 +116,7 @@ the files as they are.
 | | |
 |---|---|
 | `nwatch status` | every NightWatch on this server (prod, dev): running or down, version, port, address, folder |
+| `nwatch fqdn NAME` | the full domain name you open it at (`none`: this machine only) |
 | `nwatch password` | a new password for the first account, shown once; the old one stops working |
 | `nwatch version` | the version of NightWatch, and of this command |
 | `nwatch logs` | its log |
@@ -126,39 +127,75 @@ the files as they are.
 | `nwatch down [WHICH]` | take one install down: asks which (prod, dev…), its data stays; `start` brings it back |
 | `nwatch remove [WHICH]` | remove one for good: asks which (when there are several), then yes or no. A backup is kept first in `/var/backups/nightwatch` |
 
-## Try it on your own machine first
+## Test an install: dev on your machine, then prod on the VPS
 
-On this machine only (WSL Ubuntu, or any Linux with Docker, git, node, python3, curl), nothing sent anywhere. The script finds
-the app's newest version on ghcr.io by itself, as a real install does; only the files and their (test) signature are local.
+Like any user, with the published installer, but on the dev release: a folder ending in `-dev` takes the image tag `dev` of
+ghcr.io, not the normal release. Nothing to prepare or build. (Edits to `install.sh` or `nwatch` not published yet are tested another way: [releasing.md](releasing.md).)
 
-1. Prepare: the files as they are here (committed or not), signed with a test key, served at `http://127.0.0.1:8099` in place of get.sentrixa.fr:
+### 1. On your machine: dev
 
-   ```bash
-   cd /root/linexa/SentriXa-nightwatch-get && scripts/release.sh try
-   ```
+WSL Ubuntu, or any Linux with Docker.
 
-2. Install it as an owner would; it ends with the address, the login and the password:
+1. Only for a fresh start, when NightWatch is installed there already (it asks y/n, and deletes it; a backup is kept):
 
    ```bash
-   curl -fsSL http://127.0.0.1:8099/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-test sh
+   sudo nwatch-dev remove
    ```
 
-3. Add your folder, `sudo nwatch-test add folder /root/linexa`, then use it: open the address, sign in, scan; `sudo nwatch-test status`, `folders`, `password`, `backup`, `stop`, `start`,
-   `help`.
-
-4. An update: change something, then:
+2. Install. It asks nothing, and ends with the address, the login and the password (shown once: write it down):
 
    ```bash
-   scripts/release.sh try && sudo nwatch-test update
+   curl -fsSL https://get.sentrixa.fr/install.sh | sudo NIGHTWATCH_DIR=/opt/nightwatch-dev sh
    ```
 
-5. The end (the first asks y/n):
+3. Check: `running, healthy`, and a dev version, `NightWatch X.Y.Z-dev.…`. Without `-dev.` in it, it is not the dev release:
 
    ```bash
-   sudo nwatch-test remove
-   ```
-   ```bash
-   scripts/release.sh try stop
+   sudo nwatch-dev status
    ```
 
-The test key and its count stay in `~/.sentrixa/try`, so a test install takes the next try. The real key is not used.
+4. Add your folder, then open the address, sign in and scan: your projects are listed.
+
+   ```bash
+   sudo nwatch-dev add folder /root/linexa
+   ```
+
+5. A new dev release: no new install needed.
+
+   ```bash
+   sudo nwatch-dev update
+   ```
+
+### 2. On the VPS: prod
+
+Once dev is good. The same installer, without `NIGHTWATCH_DIR`: it goes into `/opt/nightwatch`, takes the newest **release**
+(not a dev build), and its command is `nwatch`.
+
+1. Install. It asks nothing, and ends with the login and the password (shown once: write it down):
+
+   ```bash
+   curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
+   ```
+
+   "Installed here already": nothing was changed; `sudo nwatch update` takes the newest release and keeps your data.
+
+2. Tell it its FQDN (full domain name), yours in place of `nightwatch.example.fr`. It answers with the port your web server must forward to (picked
+   by itself, the first free one from 8094):
+
+   ```bash
+   sudo nwatch fqdn nightwatch.example.fr
+   ```
+
+3. Check: `running, healthy`, channel `prod`, and a version without `-dev.` in it:
+
+   ```bash
+   sudo nwatch status
+   ```
+
+4. Apps elsewhere than in `/var/www`, `/srv`, `/opt` and `/home`: add their folder.
+
+   ```bash
+   sudo nwatch add folder /path/to/apps
+   ```
+
+5. Open the address, sign in and scan. The page doesn't open: see [Its FQDN](#its-fqdn) (DNS and web server).

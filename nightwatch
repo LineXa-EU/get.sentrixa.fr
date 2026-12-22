@@ -3,12 +3,12 @@ RELEASE="0.4.3"   # the version of this command (written by scripts/release.sh);
 # NightWatch, self-hosted: the one command to run it. `nwatch` for short, the same command. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
 #   nwatch password           a new password for the first account, shown once (the old one stops working)
-#   nwatch setup [--apps /var/www] [--address nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
+#   nwatch setup [--apps /var/www] [--fqdn nightwatch.example.fr] [--login admin] [--port 8094] [--channel dev]
 #                                 what install.sh runs, without questions; by hand only to choose other settings. Defaults: the folders /var/www /srv /opt /home that exist, the first free port from 8094, the login admin.
 #                                 --channel dev: follows the dev builds (image tag dev) instead of the releases (port 8096 by default)
 #   Each install is named after its folder: /opt/nightwatch is `nightwatch`, /opt/nightwatch-dev is `nightwatch-dev` (its command too)
-#   nwatch address nightwatch.example.fr    the address you open it at ("none": this machine only); restarts it
-#                                 DNS, HTTPS and the web server in front stay yours: it forwards the address to 127.0.0.1:PORT
+#   nwatch fqdn nightwatch.example.fr    the full domain name you open it at ("none": this machine only); restarts it
+#                                 DNS, HTTPS and the web server in front stay yours: it forwards that name to 127.0.0.1:PORT
 #   nwatch version             the version of NightWatch, and of this command
 #   nwatch folders                        the folders it reads (the apps', shared read-only with NightWatch)
 #   nwatch add folder DIR… | remove folder DIR…   (or: folders add DIR…, folders remove DIR…) add some, or take some off the list (nothing on the disk changes); restarts it
@@ -345,12 +345,12 @@ wait_healthy() {
 host_of() { local h="${1#http://}"; h="${h#https://}"; h="${h%%/*}"; h="${h%%:*}"; echo "$h" | tr 'A-Z' 'a-z'; }
 set_address() {
   local d; d=$(host_of "${1:-}")
-  if [ -z "$d" ] || [ "$d" = none ]; then put PUBLIC_URL ""; ok "no address: open it on this machine, http://127.0.0.1:$(get PORT)"; return 0; fi
-  [[ "$d" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "$d: not an address like nightwatch.example.fr"
+  if [ -z "$d" ] || [ "$d" = none ]; then put PUBLIC_URL ""; ok "no FQDN: open it on this machine, http://127.0.0.1:$(get PORT)"; return 0; fi
+  [[ "$d" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "$d: not a full domain name (FQDN) like nightwatch.example.fr"
   put PUBLIC_URL "https://$d"
-  ok "its address: https://$d"
+  ok "its FQDN: $d (https://$d)"
   [ -n "$(getent ahostsv4 "$d" 2>/dev/null)" ] || warn "$d has no DNS record yet: point it (an A record) to this server"
-  echo "    your web server forwards https://$d to ${B}http://127.0.0.1:$(get PORT)${R}, keeping the Host header (README: \"Its address\")"
+  echo "    your web server forwards https://$d to ${B}http://127.0.0.1:$(get PORT)${R}, keeping the Host header (docs/install.md: \"Its FQDN\")"
 }
 
 # this server's time zone (Europe/Paris…): the daily scan runs at SCAN_AT of its day, not of UTC
@@ -420,12 +420,12 @@ show_help() {
   row "backup"            "the database into ./backups (the last 14 are kept)"
   row "restore FILE"      "put a backup back (the current data is replaced)"
   sec "Settings"
-  row "address DOMAIN"    "the address you open it at; none: this machine only"
+  row "fqdn DOMAIN"       "the full domain name you open it at; none: this machine only"
   row "version"           "of NightWatch, and of this command"
   row "folders"           "the folders with your apps it reads, read-only"
   row "add folder DIR"    "add one"
   row "remove folder DIR" "take one off the list; your files stay"
-  row "setup [OPTIONS]"   "what the install runs: --apps --port --login --address --channel dev"
+  row "setup [OPTIONS]"   "what the install runs: --apps --port --login --fqdn --channel dev"
   sec "Several on one server (prod, dev)"
   row "down [WHICH]"      "take one down; its data stays"
   row "remove [WHICH]"    "remove one for good (asks you to confirm; a backup is kept)"
@@ -443,7 +443,7 @@ esac
 case "${1:-help}" in
   setup)
     shift; URL=""; LOGIN=""; PORT=""; CHANNEL=stable; APPS_IN=()
-    while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --address|--url) URL="$2"; shift 2 ;; --login|--email) LOGIN="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in --apps) APPS_IN+=("$2"); shift 2 ;; --fqdn|--url) URL="$2"; shift 2 ;; --login|--email) LOGIN="$2"; shift 2 ;; --port) PORT="$2"; shift 2 ;; --channel) CHANNEL="$2"; shift 2 ;; *) die "unknown option: $1" ;; esac; done
     [ -f .env ] && die ".env exists already: this NightWatch is set up ($CMD start)"
     case "$CHANNEL" in stable|dev) ;; *) die "--channel stable (the releases, the default) or dev (the dev builds)" ;; esac
     # the app's newest version, on its registry now (this command's own number, VERSION, is another one): first, for the banner
@@ -519,6 +519,11 @@ EOF
     need_docker; need_env
     grep -q '^TZ=' .env || put TZ "$(host_tz)"   # installs from before the scan time: this server's time zone
     title "Starting NightWatch ($NAME$([ "$(get CHANNEL)" = dev ] && echo ", dev builds"))"
+    # a new dev install: the dev image as it is on the registry now, not an older one this machine may have under the same tag
+    if [ "$(get CHANNEL)" = dev ] && [ -z "${NIGHTWATCH_NO_PULL:-}" ] && [ -z "$(cid nightwatch 2>/dev/null)" ] \
+      && { [ "$(get FIRST_LOGIN)" = yes ] || [ -n "$(get ADMIN_PASSWORD)" ]; }; then
+      step "downloaded the newest dev build" dc pull nightwatch || die "could not download the dev build: nothing started. Again: $CMD start"
+    fi
     step "containers up" dc up -d || die "could not start the containers: see above"
     step "healthy$([ "$(get FIRST_LOGIN)" = yes ] && echo " (the first time, MySQL takes a minute)")" wait_healthy \
       || { dc logs --tail 30 nightwatch; die "it did not start: see above, or $CMD logs"; }
@@ -531,7 +536,7 @@ EOF
     U=$(get PUBLIC_URL)
     if [ -n "$U" ]; then
       if curl -fsS -o /dev/null --max-time 5 "$U/healthz" 2>/dev/null; then ok "answers at ${B}$U${R}"
-      else warn "$U does not answer yet: your web server must forward it to 127.0.0.1:$(get PORT) (README: \"Its address\")"; fi
+      else warn "$U does not answer yet: your web server must forward it to 127.0.0.1:$(get PORT) (docs/install.md: \"Its FQDN\")"; fi
     fi
     if [ "$(get FIRST_LOGIN)" = yes ]; then
       login_box && put FIRST_LOGIN no || warn "no login shown: $CMD password, once it runs a NightWatch from 0.4.2 on"
@@ -541,8 +546,8 @@ EOF
       hint "A new password (forgotten, or to change it): sudo $CMD password"
     fi
     ;;
-  address) need_env; shift; [ $# -gt 0 ] || die "$CMD address nightwatch.example.fr   (or: none)"
-    title "Its address"
+  fqdn) need_env; shift; [ $# -gt 0 ] || die "$CMD fqdn nightwatch.example.fr   (or: none)"
+    title "Its FQDN"
     set_address "$1"
     if [ -n "$(cid nightwatch)" ]; then step "restarted" restart_app; fi ;;
   folders) need_env; shift; title "The folders it reads"
@@ -615,6 +620,10 @@ EOF
       [ -L "$l" ] && [ "$(readlink -f "$l")" = "$T/nightwatch" ] && rm -f "$l"; done
     rm -rf "$T"
     ok "folder and command removed: $TC is gone ($T)"
+    # the others, by their own commands: the one just used may be gone with its install
+    LEFT=0
+    for i in "${!DIRS[@]}"; do [ "${DIRS[$i]}" = "$T" ] || { LEFT=$((LEFT+1)); hint "Still here: ${CMDS[$i]}   (sudo ${CMDS[$i]} status)"; }; done
+    [ "$LEFT" -gt 0 ] || hint "No other NightWatch on this server."
     exit 0
     ;;
   logs) need_env; dc logs -f --tail 100 nightwatch ;;
@@ -708,8 +717,16 @@ EOF
   version|-v|--version)
     v=$({ [ -r .env ] && get NIGHTWATCH_VERSION; } 2>/dev/null || true)
     if [ "$v" = dev ]; then v=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(cid nightwatch 2>/dev/null)" 2>/dev/null | sed -n 's/^PH_VERSION=//p') || true; v="${v:-dev build}"; fi
-    echo "  NightWatch         ${v:-not set up yet}"
-    echo "  nwatch command     $RELEASE" ;;
+    # a dev build says when it was built and from which commit: 0.4.4-dev.202612221333.ba4629f
+    what="release"; [ -n "$v" ] || { v="not set up yet"; what=""; }
+    if [[ "$v" =~ ^(.+)-dev\.([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})\.(.+)$ ]]; then m=("${BASH_REMATCH[@]}")
+      v="${m[1]}"; what="dev build of ${m[2]}-${m[3]}-${m[4]} ${m[5]}:${m[6]}, commit ${m[7]}"
+    elif [[ "$v" == *dev* ]]; then what=""; fi
+    w=$(( ${#v} > ${#RELEASE} ? ${#v} : ${#RELEASE} ))
+    echo ""
+    box "$GRN" "${B}$CMD${R}" "" \
+      "  NightWatch      ${B}$(printf "%-${w}s" "$v")${R}${what:+   ${DIM}$what${R}}" \
+      "  nwatch command  ${B}$(printf "%-${w}s" "$RELEASE")${R}   ${DIM}installer and command${R}" ;;
   help|-h|--help) banner; show_help ;;
   *) die "unknown command: $1 ($CMD help)" ;;
 esac
