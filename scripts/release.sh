@@ -66,12 +66,12 @@ cmd_sign() {
 
   title "Sign the files ($VERSION)"
   # an install with these files takes the app's newest version: it must have what the nightwatch command runs in it, account.js
-  # (the password: nightwatch password, the first start), SentriXaBackend c5bd1c0 on
+  # (the password: nightwatch password, the first start)
   APP=$(app_latest "$REPO") || die "could not read the app's versions on $REPO"
   has_login() { local c rc=0; c=$(docker create "$REPO:$APP") || return 1
     docker cp "$c:/app/server/src/account.js" - >/dev/null || rc=1; docker rm "$c" >/dev/null 2>&1 || true; return $rc; }
   step "these files work with the newest dashboard, $APP (found on the registry)" has_login \
-    || die "$REPO:$APP does not have the password command (account.js) these files need: release a newer app first (SentriXaBackend)"
+    || die "$REPO:$APP does not have the password command (account.js) these files need: release a newer app first"
 
   # from here on the root files change: put them back as committed if anything fails
   trap 'echo "  ✗ stopped: the files are put back as they were committed" >&2; git checkout -q HEAD -- "${OUT[@]}" 2>/dev/null || true' ERR

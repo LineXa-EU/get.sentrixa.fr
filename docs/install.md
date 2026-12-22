@@ -13,7 +13,7 @@ curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh
 
 It downloads `docker-compose.yml` and `nightwatch` into `/opt/nightwatch` (checked against `SHA256SUMS`), makes the command
 `nwatch` (also `nightwatch`, its long name, the only one when the server has another program called `nwatch`). It asks nothing:
-it scans, read-only, those of `/var/www`, `/srv`, `/opt` and `/home` that exist. Another one: `sudo nwatch add folder /root/linexa`.
+it scans, read-only, those of `/var/www`, `/srv`, `/opt` and `/home` that exist. Another one: `sudo nwatch add folder /path/to/apps`.
 
 It writes `.env` (mode 600) with secrets made on this machine, picks the first free port from 8094, starts NightWatch,
 and shows once:
@@ -130,7 +130,7 @@ the files as they are.
 ## Test an install: dev on your machine, then prod on the VPS
 
 Like any user, with the published installer, but on the dev release: a folder ending in `-dev` takes the image tag `dev` of
-ghcr.io, not the normal release. Nothing to prepare or build. (Edits to `install.sh` or `nwatch` not published yet are tested another way: [releasing.md](releasing.md).)
+ghcr.io, not the normal release. Nothing to prepare or build.
 
 ### 1. On your machine: dev
 
@@ -157,7 +157,7 @@ WSL Ubuntu, or any Linux with Docker.
 4. Add your folder, then open the address, sign in and scan: your projects are listed.
 
    ```bash
-   sudo nwatch-dev add folder /root/linexa
+   sudo nwatch-dev add folder /path/to/apps
    ```
 
 5. A new dev release: no new install needed.

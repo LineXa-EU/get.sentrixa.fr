@@ -5,8 +5,8 @@
 //   release       = the number of this release of these files (VERSION), and versions: those before it. Not the app's.
 //   latest        = the app's newest version when it was signed: what commands up to 0.4.1 update to (later ones ask the registry)
 // The format must not change: installs check it with the key their nightwatch command carries (nightwatch, read_release),
-// commands up to 0.4.1 through the app (SentriXaBackend server/src/releases.js until 7d9283e, which this is ported from), and
-// get.sentrixa.fr's server (linexa-infra, linexa-signed-pull) checks it before it publishes anything.
+// commands up to 0.4.1 through the app, and
+// get.sentrixa.fr's server checks it before it publishes anything.
 //
 //   node scripts/releases.js sign --dir DIR --version X.Y.Z --app X.Y.Z --image REPO
 //        signs DIR/releases.json with the private key (SENTRIXA_KEY, default ~/.sentrixa/release.key), which must match
@@ -28,7 +28,7 @@ const PRODUCT = 'nightwatch';
 const VERSION = /^\d+\.\d+\.\d+$/;
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_KEY = path.join(ROOT, 'release-key.pem');
-// what a release is: the files get.sentrixa.fr serves, besides releases.json (linexa-infra's site.files lists the same names)
+// what a release is: the files get.sentrixa.fr serves, besides releases.json (its server lists the same names)
 const FILES = ['SHA256SUMS', 'VERSION', 'docker-compose.yml', 'install.sh', 'nightwatch'];
 
 // 1.10.0 > 1.9.3; only x.y.z
@@ -137,7 +137,7 @@ function embedKey(file, keyFile = PUBLIC_KEY) {
 // up: losing it means installs can no longer trust new releases. The public key in release-key.pem (committed). Never replaces
 // a private key. A new key must be trusted where the old one was, or every release signed with it is refused: installs trust
 // the key their nightwatch carries (the first release with a new key must be signed with the old one: not supported yet), and
-// linexa-infra site.pull.key on get.sentrixa.fr's server.
+// get.sentrixa.fr's server holds it too.
 function keygen() {
   const dir = process.env.SENTRIXA_KEY_DIR || path.join(os.homedir(), '.sentrixa');
   const priv = path.join(dir, 'release.key');
