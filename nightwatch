@@ -1,5 +1,5 @@
 #!/bin/bash
-RELEASE="0.4.3"   # the version of this command (written by scripts/release.sh); the app has its own
+RELEASE="0.4.4"   # the version of this command (written by scripts/release.sh); the app has its own
 # NightWatch, self-hosted: the one command to run it. `nwatch` for short, the same command. Lives next to docker-compose.yml; its settings and secrets are in .env (600).
 #   Installed, set up and started by: curl -fsSL https://get.sentrixa.fr/install.sh | sudo sh   (it shows the login once)
 #   nwatch password           a new password for the first account, shown once (the old one stops working)
