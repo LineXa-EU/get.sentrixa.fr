@@ -2,7 +2,7 @@
 
 NightWatch runs on a machine of yours: the dashboard and its database.
 It asks public sources (OSV, endoflife.date, npm, PyPI) about package names and versions. Once a day it tells us
-which version you run: [What is sent to us](#what-is-sent-to-us).
+which version you run (and, after 0.4.8, its domain name): [What is sent to us](#what-is-sent-to-us).
 
 Needs: Linux with Docker and its compose plugin, OpenSSL 3 and python3 (Ubuntu 22.04, Debian 12). 1 CPU and 1 GB of memory.
 
@@ -109,10 +109,12 @@ a new version:
 | your NightWatch ID | `XXXX-XXXX-XXXX`, which is also your login |
 | the version | for example `0.4.6` |
 | the kind of install | `prod`, `dev` or `local` |
+| your NightWatch's domain name | only in versions after 0.4.8: the one set with `nwatch fqdn`; nothing when none is set |
 | a random key | made by your install for this report only, so we know the next one comes from the same install. It opens nothing |
 | the report's format | the number `1` |
 
-Not sent: your password, e-mail addresses, the server's name or domain name, your software, its vulnerabilities, your scan results.
+Not sent: your password, e-mail addresses, the server's own name, your other sites, your software, its vulnerabilities, your scan
+results.
 As with any web request, our server sees the IP address it comes from.
 
 No setting turns it off. If a firewall blocks it, NightWatch works the same.

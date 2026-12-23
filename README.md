@@ -8,8 +8,8 @@ something has a known vulnerability or is no longer supported.
 It runs on your own server, in Docker, with its own database. It asks public sources (OSV, endoflife.date, npm, PyPI) about
 package names and versions, and ghcr.io whether a newer NightWatch is out.
 
-Once a day it tells us which version you run: see [What is sent to us](docs/install.md#what-is-sent-to-us). Never your password,
-your server's name, your software or your scan results.
+Once a day it tells us which version you run and, in versions after 0.4.8, the domain name you gave it: see
+[What is sent to us](docs/install.md#what-is-sent-to-us). Never your password, your software or your scan results.
 
 ## Install
 
