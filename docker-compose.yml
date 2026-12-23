@@ -1,4 +1,4 @@
-# NightWatch, self-hosted. Everything stays on this machine: the dashboard, the database, the reports.
+# NightWatch, self-hosted: the dashboard and its database. What it sends us: docs/install.md, "What is sent to us".
 # Start with:  nightwatch setup --apps /var/www   then   nightwatch start      (see nightwatch help)
 # What it reads of this server, read-only: docker-compose.override.yml (written by nightwatch folders): the app folders, and the
 # system's package records (dpkg, apt's lists), its name and version, the global npm tools. Nothing else of the disk.
@@ -42,10 +42,13 @@ services:
       MYSQL_USER: nightwatch
       MYSQL_PASSWORD: ${DB_PASSWORD:?run nightwatch setup}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run nightwatch setup}
+      # root from inside this container only (read when the database is made: a new install)
+      MYSQL_ROOT_HOST: localhost
     volumes:
       - db-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      # as the app's user; the password in the environment: arguments are readable by every user of the server
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u nightwatch --silent"]
       interval: 10s
       timeout: 5s
       retries: 12

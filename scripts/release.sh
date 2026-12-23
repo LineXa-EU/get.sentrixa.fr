@@ -5,7 +5,8 @@
 #   scripts/release.sh publish
 #        commit, then this, instead of git push: signs the files if they changed, and pushes main (the public repo
 #        LineXa-EU/get.sentrixa.fr; the server serves them within 5 minutes). They run as root on clients' servers, so
-#        get.sentrixa.fr serves only what our key signed: a plain git push changes nothing there.
+#        get.sentrixa.fr serves only what our key signed: a plain git push changes nothing there. Before it signs, it shows every
+#        change since the last signed release and who made it, and asks you to type the version: in a terminal only.
 #   scripts/release.sh sign
 #        the first half only, nothing pushed: the next number in VERSION, SHA256SUMS, releases.json, committed.
 #   scripts/release.sh try | try stop
@@ -57,6 +58,48 @@ GET="${NIGHTWATCH_GET_URL:-$GET_DEFAULT}"; GET="${GET%/}"
 eval "$(sed -n '/^app_latest() {/,/^}/p' nightwatch)"
 bump() { local a b c; IFS=. read -r a b c < "$1"; echo "$a.$b.$((c + 1))"; }
 
+# where try keeps its test key and its work: private to this user (never in /tmp, where another user could own it first)
+TRY_KEYS="${NIGHTWATCH_TRY_KEY_DIR:-$HOME/.sentrixa/try}"
+
+# text of a diff or a commit, safe to show: escape codes, carriage returns and text-direction characters made visible, so
+# nothing can hide itself from the reader
+visible() { LC_ALL=C sed -e 's/\x1b/^[/g' -e 's/\r/^M/g' -e 's/\x08/^H/g' -e 's/\xe2\x80[\xaa-\xae]/<BIDI>/g' -e 's/\xe2\x81[\xa6-\xa9]/<BIDI>/g'; }
+
+# before the real key signs: everything that changed since the last release it signed, with who committed it, then the version
+# typed by hand. A commit someone else pushed to GitHub is in the next release otherwise, and runs as root on every server.
+review() {
+  local VERSION="$1" KEY="$2" T c rel best="" base="" line a P=(. ':(exclude)docs' ':(exclude)README.md' ':(exclude)releases.json' ':(exclude)SHA256SUMS' ':(exclude)VERSION')
+  T=$(mktemp -d)
+  openssl pkey -in "$KEY" -pubout > "$T/pub.pem" 2>/dev/null || { rm -rf "$T"; die "can't read the signing key"; }
+  # the newest release signed by this very key (not by the release-key.pem of the repo), at the first commit that has it: a
+  # later commit that only touches releases.json does not move the start of what is shown
+  for c in $(git log --topo-order --full-history --reverse --format=%H HEAD -- releases.json); do
+    mkdir "$T/$c"; git archive "$c" -- "${OUT[@]}" 2>/dev/null | tar -x -C "$T/$c" 2>/dev/null || continue
+    rel=$(node scripts/releases.js verify --dir "$T/$c" --key "$T/pub.pem" 2>/dev/null) || continue
+    rel="${rel%% *}"
+    if [ -z "$best" ] || [ "$(node scripts/releases.js cmp "$rel" "$best")" = 1 ]; then best="$rel"; base="$c"; fi
+  done
+  rm -rf "$T"
+  title "Read this before you sign $VERSION"
+  if [ -n "$base" ]; then hint "what changed since $best, the last release signed with this key ($(git rev-parse --short "$base"))"
+  else warn "no release signed with this key yet: everything is shown"; base=$(git hash-object -t tree /dev/null); fi
+  echo ""; echo "  ${B}Commits${R}"
+  if [ "$(git cat-file -t "$base" 2>/dev/null)" = commit ]; then a="$base..HEAD"; else a=HEAD; fi
+  git log --format='%h' "$a" -- "${P[@]}" | while read -r c; do
+    line=$(git show -s --date=short --format='%h  %ad  %an <%ae>  %s' "$c" | visible)
+    if git merge-base --is-ancestor "$c" origin/main 2>/dev/null; then echo "    $line  ${YEL}(on GitHub already: is it yours?)${R}"; else echo "    $line"; fi
+  done
+  echo ""; echo "  ${B}Changes${R}"
+  git --no-pager diff --no-color --text --no-ext-diff --no-textconv "$base" HEAD -- "${P[@]}" | visible \
+    | sed -e "s/^+.*/$GRN&$R/" -e "s/^-.*/$RED&$R/" -e 's/^/    /'
+  echo ""; git --no-pager diff --stat --no-color --text --no-ext-diff "$base" HEAD -- "${P[@]}" | visible | sed 's/^/   /'
+  echo ""; warn "These files run as root on every server. Sign only if you know every change above."
+  { : < /dev/tty; } 2>/dev/null || die "not signed: run it yourself in a terminal (it asks you to type the version)"
+  printf '  Type %s to sign it, anything else to stop: ' "${B}$VERSION${R}" > /dev/tty
+  read -r a < /dev/tty || a=""
+  [ "$a" = "$VERSION" ] || die "not signed, nothing changed"
+}
+
 cmd_sign() {
   local VERSION="${NIGHTWATCH_VERSION_NEXT:-}" APP
   [ -n "$VERSION" ] || VERSION=$(bump VERSION)
@@ -72,6 +115,10 @@ cmd_sign() {
     docker cp "$c:/app/server/src/account.js" - >/dev/null || rc=1; docker rm "$c" >/dev/null 2>&1 || true; return $rc; }
   step "these files work with the newest dashboard, $APP (found on the registry)" has_login \
     || die "$REPO:$APP does not have the password command (account.js) these files need: release a newer app first"
+
+  # the test key of try signs nothing that installs elsewhere accept; any other key: read and confirmed by hand
+  local KEY="${SENTRIXA_KEY:-$HOME/.sentrixa/release.key}"
+  [ "$(readlink -f "$KEY")" = "$(readlink -f "$TRY_KEYS/release.key")" ] || review "$VERSION" "$KEY"
 
   # from here on the root files change: put them back as committed if anything fails
   trap 'echo "  ✗ stopped: the files are put back as they were committed" >&2; git checkout -q HEAD -- "${OUT[@]}" 2>/dev/null || true' ERR
@@ -126,13 +173,15 @@ cmd_publish() {
 }
 
 cmd_try() {
-  local SRC="$PWD" W="${NIGHTWATCH_TRY_DIR:-/tmp/nightwatch-try}" br
+  local SRC="$PWD" W="${NIGHTWATCH_TRY_DIR:-$TRY_KEYS/work}" br
   # the test key and the last number: kept on this machine (not the real key), so a test install always trusts the next try
   # and never sees older files
-  local K="${NIGHTWATCH_TRY_KEY_DIR:-$HOME/.sentrixa/try}"
+  local K="$TRY_KEYS"
   export NIGHTWATCH_GET_URL=http://127.0.0.1:8099 SENTRIXA_KEY="$K/release.key"
   G() { git -c user.name="Local try" -c user.email=noreply@sentrixa.fr "$@"; }
-  serving() { [ -f "$W/http.pid" ] && kill -0 "$(cat "$W/http.pid")" 2>/dev/null; }
+  # our server, not another process that got its number since
+  serving() { [ -f "$W/http.pid" ] && tr '\0' ' ' < "/proc/$(cat "$W/http.pid")/cmdline" 2>/dev/null | grep -qF -- "--directory $W/get"; }
+  port_free() { python3 -c 'import socket; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 8099))' 2>/dev/null; }
   case "${1:-}" in
     stop)
       serving && kill "$(cat "$W/http.pid")" || true
@@ -142,6 +191,11 @@ cmd_try() {
     "")
       for c in docker git node python3 curl; do command -v $c >/dev/null || die "$c is needed"; done
       title "Local try"
+      serving || port_free || die "port 8099 is taken by another program: nothing started. Which one: sudo ss -ltnp 'sport = :8099' (an older try: its folder was /tmp/nightwatch-try)"
+      # private: only this user reads or changes what is signed and served from here (you run it as root)
+      mkdir -p "$K" "$W"
+      [ -O "$W" ] && [ ! -L "$W" ] || die "$W is not yours: nothing started"
+      chmod 700 "$K" "$W"
       # a clone, with the test key; the clone stays from one try to the next (its signed history)
       br=$(git rev-parse --abbrev-ref HEAD)
       if [ ! -d "$W/repo" ]; then
@@ -168,11 +222,14 @@ cmd_try() {
       (cd "$W/repo" && NIGHTWATCH_NEW_HISTORY=quiet NIGHTWATCH_VERSION_NEXT="$V" scripts/release.sh sign) | grep -v '▸' | grep . || die "not signed (see above)"
       echo "$V" > "$K/last-version"
       for f in "${OUT[@]}"; do install -m 644 "$W/repo/$f" "$W/get/$f"; done
+      # a new random text in the folder only we can read: the server that answers it is ours, not one that took the port first
+      local PROOF; PROOF=$(openssl rand -hex 24); echo "$PROOF" > "$W/get/proof"
       if ! serving; then
         nohup python3 -m http.server 8099 --bind 127.0.0.1 --directory "$W/get" > "$W/http.log" 2>&1 < /dev/null & echo $! > "$W/http.pid"
-        for _ in $(seq 20); do curl -fs -o /dev/null http://127.0.0.1:8099/VERSION && break; sleep 0.3; done
+        for _ in $(seq 20); do [ "$(curl -fs -m 5 http://127.0.0.1:8099/proof)" != "$PROOF" ] || break; sleep 0.3; done
       fi
-      { serving && [ "$(curl -fs http://127.0.0.1:8099/VERSION)" = "$V" ]; } || die "could not serve $W/get on 127.0.0.1:8099 (in use? $W/http.log)"
+      { serving && [ "$(curl -fs -m 5 http://127.0.0.1:8099/proof)" = "$PROOF" ] && [ "$(curl -fs -m 5 http://127.0.0.1:8099/VERSION)" = "$V" ]; } \
+        || die "what answers on 127.0.0.1:8099 is not this try: install nothing from it (see $W/http.log)"
       ok "served at $NIGHTWATCH_GET_URL, on this machine only (until try stop)"
       echo ""
       if [ -f /opt/nightwatch-test/.env ]; then

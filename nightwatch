@@ -361,10 +361,12 @@ host_tz() {
   echo "${z:-UTC}"
 }
 
+# the database's root password goes by its container's environment (MYSQL_PWD), never as an argument: every user of the server
+# can read the arguments of every process
 backup() {
   need_env; mkdir -p backups; chmod 700 backups
   local f="backups/nightwatch-$(date -u +%Y%m%d-%H%M%S).sql.gz"
-  dc exec -T db sh -c 'exec mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --databases nightwatch 2>/dev/null' | gzip > "$f"
+  dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -u root --single-transaction --routines --databases nightwatch 2>/dev/null' | gzip > "$f"
   [ -s "$f" ] && gunzip -t "$f" || { rm -f "$f"; die "the backup failed (is the database running? $CMD status)"; }
   chmod 600 "$f"
   ls -1t backups/nightwatch-*.sql.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
@@ -396,9 +398,9 @@ restore() {
   local f="${1:-}"; [ -f "$f" ] || die "no such backup: $f"
   need_env
   dc stop nightwatch >/dev/null 2>&1 || true
-  dc exec -T db sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS nightwatch" 2>/dev/null'
-  gunzip -c "$f" | dc exec -T db sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" 2>/dev/null'
-  dc exec -T db sh -c 'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" -e "GRANT ALL ON nightwatch.* TO \"nightwatch\"@\"%\"" 2>/dev/null'
+  dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -u root -e "DROP DATABASE IF EXISTS nightwatch" 2>/dev/null'
+  gunzip -c "$f" | dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -u root 2>/dev/null'
+  dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -u root -e "GRANT ALL ON nightwatch.* TO \"nightwatch\"@\"%\"" 2>/dev/null'
   ok "restored $f"
 }
 
