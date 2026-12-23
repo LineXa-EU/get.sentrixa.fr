@@ -1,5 +1,5 @@
 #!/bin/sh
-RELEASE="0.4.4"   # the version of this installer and of the nwatch command it installs (written by scripts/release.sh)
+RELEASE="0.4.5"   # the version of this installer and of the nwatch command it installs (written by scripts/release.sh)
 # NightWatch on this server, in one command, with no questions: it downloads two files (docker-compose.yml, nightwatch) into
 # /opt/nightwatch, checked, makes the command `nightwatch` (a link in /usr/local/bin), sets it up (secrets made here, the usual
 # app folders read-only: others with nwatch add folder; the first free port from 8094) and starts it, then shows the dashboard's address and its login, once.
