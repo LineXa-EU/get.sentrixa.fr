@@ -361,13 +361,43 @@ host_tz() {
   echo "${z:-UTC}"
 }
 
-# the database's root password goes by its container's environment (MYSQL_PWD), never as an argument: every user of the server
-# can read the arguments of every process
+# a command in the database's container, for its root account: $1 the password, passed in the environment (MYSQL_PWD), never as an
+# argument: every user of the server can read the arguments of every process. Statements go on stdin.
+db_root() { local p="$1"; shift; MYSQL_PWD="$p" docker exec -i -e MYSQL_PWD "$(cid db)" "$@"; }
+
+# installs made before 0.4.5: the root password could be read in those arguments, and root could sign in from outside the database's
+# container. Once: a new password, and root from inside only. DB_ROOT_LOCAL=yes in .env: done.
+# It can stop anywhere and be run again: the new password is in .env (DB_ROOT_PASSWORD_NEXT) before the database has it, and the old
+# one keeps working (RETAIN) until the new one is the one in .env.
+db_root_old() { [ "$(get DB_ROOT_LOCAL)" != yes ] && [ -n "$(cid db)" ]; }
+renew_db_root() {
+  local old new; old=$(get DB_ROOT_PASSWORD); new=$(get DB_ROOT_PASSWORD_NEXT)
+  is_root() { [ "$(echo 'SELECT CURRENT_USER()' | db_root "$1" mysql -N -u root 2>/dev/null)" = root@localhost ]; }
+  local i; for i in $(seq 30); do is_root "$old" && break; [ -n "$new" ] && is_root "$new" && break; sleep 2; done   # it may be starting
+  if [ -z "$new" ] || ! is_root "$new"; then
+    is_root "$old" || { echo "the root password in .env does not open the database"; return 1; }
+    new=$(secret 24); put DB_ROOT_PASSWORD_NEXT "$new" || return 1
+    echo "ALTER USER 'root'@'localhost' IDENTIFIED BY '$new' RETAIN CURRENT PASSWORD;" | db_root "$old" mysql -u root >/dev/null 2>&1 \
+      && is_root "$new" || { echo "the database did not take the new password: the old one stays"; return 1; }
+  fi
+  put DB_ROOT_PASSWORD "$new" || return 1
+  echo "DROP USER IF EXISTS 'root'@'%'; ALTER USER 'root'@'localhost' DISCARD OLD PASSWORD;" | db_root "$new" mysql -u root >/dev/null 2>&1 \
+    || { echo "the old password could not be taken away"; return 1; }
+  # its container has the password too: made again with the new one, then the app, connected again
+  dc up -d db || return 1
+  for i in $(seq 45); do is_root "$new" && break; sleep 2; done
+  is_root "$new" || { echo "the database does not answer after its restart"; return 1; }
+  dc restart nightwatch && wait_healthy || return 1
+  sed -i '/^DB_ROOT_PASSWORD_NEXT=/d' .env; put DB_ROOT_LOCAL yes
+}
+
+# a backup that is whole: mysqldump ends it with this line. One cut short, or empty, is not a backup
+whole() { gunzip -c "$1" 2>/dev/null | tail -n 1 | grep -q '^-- Dump completed'; }
 backup() {
   need_env; mkdir -p backups; chmod 700 backups
   local f="backups/nightwatch-$(date -u +%Y%m%d-%H%M%S).sql.gz"
-  dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -u root --single-transaction --routines --databases nightwatch 2>/dev/null' | gzip > "$f"
-  [ -s "$f" ] && gunzip -t "$f" || { rm -f "$f"; die "the backup failed (is the database running? $CMD status)"; }
+  db_root "$(get DB_ROOT_PASSWORD)" mysqldump -u root --single-transaction --routines --databases nightwatch 2>/dev/null < /dev/null | gzip > "$f" || true
+  whole "$f" || { rm -f "$f"; die "the backup failed (is the database running? $CMD status)"; }
   chmod 600 "$f"
   ls -1t backups/nightwatch-*.sql.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
   ok "backup: $f" >&2
@@ -395,12 +425,15 @@ login_box() {
 dashboard_url() { local u; u=$(get PUBLIC_URL); echo "${u:-http://127.0.0.1:$(get PORT)}"; }
 
 restore() {
-  local f="${1:-}"; [ -f "$f" ] || die "no such backup: $f"
-  need_env
+  local f="${1:-}" p; [ -f "$f" ] || die "no such backup: $f"
+  need_env; p=$(get DB_ROOT_PASSWORD)
+  # both before anything is deleted
+  whole "$f" || die "$f is not a whole backup: nothing changed"
+  echo 'SELECT 1' | db_root "$p" mysql -u root >/dev/null 2>&1 || die "the database does not answer: nothing changed ($CMD status)"
   dc stop nightwatch >/dev/null 2>&1 || true
-  dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -u root -e "DROP DATABASE IF EXISTS nightwatch" 2>/dev/null'
-  gunzip -c "$f" | dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -u root 2>/dev/null'
-  dc exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -u root -e "GRANT ALL ON nightwatch.* TO \"nightwatch\"@\"%\"" 2>/dev/null'
+  echo 'DROP DATABASE IF EXISTS nightwatch' | db_root "$p" mysql -u root 2>/dev/null
+  gunzip -c "$f" | db_root "$p" mysql -u root 2>/dev/null
+  echo "GRANT ALL ON nightwatch.* TO 'nightwatch'@'%'" | db_root "$p" mysql -u root 2>/dev/null
   ok "restored $f"
 }
 
@@ -496,6 +529,8 @@ ADMIN_PASSWORD=$PASS
 FIRST_LOGIN=$([ -n "$LOGIN" ] && echo no || echo yes)
 DB_PASSWORD=$(secret 24)
 DB_ROOT_PASSWORD=$(secret 24)
+# root signs in from inside the database's container only (installs made before 0.4.5: done once by update or start)
+DB_ROOT_LOCAL=yes
 SECRET_KEY=$(secret 32)
 # the mail server and Slack for the alerts (where they go is set in the dashboard): fill in, then $CMD start
 SMTP_HOST=
@@ -533,8 +568,12 @@ EOF
     if [ -n "$(get ADMIN_PASSWORD)" ]; then
       dc logs nightwatch 2>/dev/null | grep -q '\[auth\] first account made' \
         || warn "this database had an account already: its own password stands, not the one setup showed (forgot it? $CMD password)"
-      put ADMIN_PASSWORD ""; ok "the first password is no longer in .env"
+      put ADMIN_PASSWORD ""
+      # the container was made with it: made again without
+      step "the first password is no longer in .env, nor in the container" restart_app || die "it did not start again: $CMD logs"
     fi
+    if db_root_old; then
+      step "the database's root password renewed (once)" renew_db_root || warn "not renewed: tried again at the next $CMD update"; fi
     U=$(get PUBLIC_URL)
     if [ -n "$U" ]; then
       if curl -fsS -o /dev/null --max-time 5 "$U/healthz" 2>/dev/null; then ok "answers at ${B}$U${R}"
@@ -633,6 +672,8 @@ EOF
   restore) need_docker; title "Restoring ${2:-} ($NAME)"; restore "${2:-}"; step "running again" restart_app || die "it does not start: $CMD logs" ;;
   update)
     need_docker; need_env
+    if db_root_old; then
+      step "the database's root password renewed (once)" renew_db_root || warn "not renewed: tried again at the next $CMD update"; fi
     # this script and docker-compose.yml from the newest signed release, each checked against the sha256 that release gives
     # (read_release: checked here, with our public key) -> FILES, the changed ones, downloaded as .new.<file>.
     # Only files signed by us: on a dev install too, whose image (a dev build) is not a signed release.
